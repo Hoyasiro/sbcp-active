@@ -675,3 +675,49 @@ body, .content-card, .list-container, .input-area,
 .pepero-hearts span:nth-child(5) { left:79%; animation-delay:2.4s; font-size:20px; }
 .pepero-hearts span:nth-child(6) { left:91%; animation-delay:3.7s; font-size:14px; }
 @keyframes peperoFloat { 0% { transform:translateY(0) rotate(-8deg); opacity:0; } 12% { opacity:1; } 100% { transform:translateY(-330px) rotate(14deg); opacity:0; } }
+
+/* ================= 11월 출결 이벤트 — 오늘의 당첨자 (v2.0, 2026-11-30 하루) ================= */
+.header-right { display:flex; align-items:flex-end; gap:12px; }
+.lucky-board[hidden] { display:none; }
+.lucky-board { display:flex; flex-direction:column; gap:6px; padding:8px 12px; border-radius:14px;
+  background:linear-gradient(135deg,rgba(123,63,228,.10),rgba(235,49,146,.10)); border:2px solid rgba(123,63,228,.35); }
+.lb-head { display:flex; align-items:center; gap:10px; }
+.lb-title { font-size:14px; font-weight:900; color:#7b3fe4; }
+body.dark .lb-title { color:#b99bff; }
+.lb-count { font-size:12px; font-weight:800; color:var(--text2); }
+.lb-print { margin-left:auto; padding:3px 10px; border-radius:8px; border:1.5px solid #7b3fe4; background:var(--surface); color:#7b3fe4; font-size:12px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
+.lb-slots { display:flex; gap:6px; }
+.lb-chip { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 10px; border-radius:10px; border:none; font-size:15px; font-weight:900; font-family:'Noto Sans KR',sans-serif; white-space:nowrap;
+  color:#fff; background:linear-gradient(135deg,#7b3fe4,#eb3192); box-shadow:0 3px 10px rgba(235,49,146,.3); cursor:pointer; animation:lbPop .5s cubic-bezier(.34,1.56,.64,1); }
+.lb-no { font-family:'Outfit',sans-serif; font-size:12px; padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.25); }
+.lb-state { font-size:11px; font-weight:800; padding:2px 6px; border-radius:6px; background:#fff; color:#eb3192; }
+.lb-chip.given { background:linear-gradient(135deg,#1f9d55,#36b37e); box-shadow:none; }
+.lb-chip.given .lb-state { color:#1f9d55; }
+.lb-chip.hidden-slot { width:44px; justify-content:center; background:var(--gray); color:var(--text2); box-shadow:none; cursor:default; border:2px dashed var(--border); animation:none; }
+@keyframes lbPop { from { transform:scale(.4); opacity:0; } to { transform:scale(1); opacity:1; } }
+#luckyDataSection[hidden] { display:none; }
+/* 등원 팝업 — 받기 전인 당첨자 */
+.lucky-win[hidden] { display:none; }
+.lucky-win { text-align:center; padding:18px 20px; color:#fff; background:linear-gradient(135deg,#7b3fe4 0%,#eb3192 100%); }
+.lucky-win-title { font-size:30px; font-weight:900; letter-spacing:-.5px; animation:peperoRise .6s .2s ease both; }
+.lucky-win-title b { color:#ffe066; }
+.lucky-win-msg { display:inline-block; margin-top:10px; padding:8px 18px; border-radius:14px; background:#fff; color:#5a2fb0; font-size:16px; font-weight:800; animation:peperoRise .6s .35s ease both; }
+.lucky-win-msg b { color:#eb3192; }
+
+/* ================= 팡파레 (v2.0) — 화면 전체 꽃가루 + 큰 축하 문구 ================= */
+.fx-canvas { position:fixed; left:0; top:0; z-index:400; pointer-events:none; }
+.fx-banner[hidden] { display:none; }
+.fx-banner { position:fixed; inset:0; z-index:390; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  background:radial-gradient(circle at 50% 50%, rgba(123,63,228,.93), rgba(5,5,93,.96)); }
+.fx-banner.show { animation:fxFade 3.5s ease forwards; }
+.fx-banner-inner { text-align:center; color:#fff; padding:40px 60px; }
+.fx-banner.show .fx-banner-inner { animation:fxPop .7s cubic-bezier(.34,1.56,.64,1) both; }
+.fx-banner-title { font-family:'Outfit','Noto Sans KR',sans-serif; font-size:110px; font-weight:900; letter-spacing:-2px; line-height:1.1;
+  text-shadow:0 6px 0 #c0157a, 0 14px 40px rgba(0,0,0,.45); animation:fxWiggle 1.2s .7s ease-in-out infinite; }
+.fx-banner-sub { margin-top:26px; font-size:40px; font-weight:800; line-height:1.4; text-shadow:0 4px 18px rgba(0,0,0,.4); }
+.fx-banner-sub b { color:#ffe066; }
+.fx-names { display:inline-block; margin-top:14px; padding:10px 30px; border-radius:24px; background:#fff; color:#7b3fe4; font-size:44px; font-weight:900; text-shadow:none; box-shadow:0 10px 30px rgba(0,0,0,.3); }
+@keyframes fxPop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+@keyframes fxWiggle { 0%,100% { transform:rotate(-2deg) scale(1); } 50% { transform:rotate(2deg) scale(1.06); } }
+@keyframes fxFade { 0%,85% { opacity:1; } 100% { opacity:0; } }
+@media (max-width: 768px) { .fx-banner-title { font-size:48px; } .fx-banner-sub { font-size:20px; } .fx-names { font-size:22px; } }

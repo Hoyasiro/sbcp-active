@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_1.9</title>
+<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_2.0</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css">
@@ -37,7 +37,7 @@
       </button>
     </div>
     <div class="side-footer">
-      Desktop Edition v1.9
+      Desktop Edition v2.0
     </div>
   </nav>
 
@@ -50,7 +50,17 @@
           <div class="page-title">출결 데스크</div>
           <div class="page-sub">학생 번호를 입력하여 등/하원을 처리합니다.</div>
         </div>
-        <div class="date-chip" id="dateChip"></div>
+        <div class="header-right">
+          <div class="lucky-board" id="luckyBoard" hidden>
+            <div class="lb-head">
+              <span class="lb-title">🎁 오늘의 CU 2천원권 당첨자</span>
+              <span class="lb-count" id="luckyBoardCount"></span>
+              <button type="button" class="lb-print" onclick="printLuckyPoster()">🖨 명단 인쇄</button>
+            </div>
+            <div class="lb-slots" id="luckyBoardSlots"></div>
+          </div>
+          <div class="date-chip" id="dateChip"></div>
+        </div>
       </div>
       
       <div class="home-grid">
@@ -190,6 +200,16 @@
                   <span style="color:var(--pink);">주의: 기존 데이터는 덮어쓰기 됩니다!</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="data-section" id="luckyDataSection" hidden>
+            <div class="data-section-title">🎁 11월 출결 이벤트 당첨자</div>
+            <div class="dl-group">
+              <button class="dl-btn dl-backup" onclick="printLuckyPoster()">
+                <span class="dl-icon">🖨</span>
+                <span class="dl-info"><span class="dl-title">당첨자 명단 인쇄 (게시용 A4)</span><span class="dl-desc">11/30 등원해서 공개된 당첨자 · 인쇄 창에서 PDF 저장도 가능 (12/31까지)</span></span>
+              </button>
             </div>
           </div>
 
@@ -403,6 +423,10 @@
       <div class="pepero-title">Happy <b>빼빼로</b> Day!</div>
       <div class="pepero-msg">원장님을 찾아가 <b>빼빼로</b>를 받아가요~</div>
     </div>
+    <div class="lucky-win" id="luckyWinBanner" hidden>
+      <div class="lucky-win-title">🎁 <b>CU 2천원권</b> 당첨!</div>
+      <div class="lucky-win-msg" id="luckyWinMsg"></div>
+    </div>
     <div class="record-hero">
       <div class="record-emoji" id="recEmoji">🎉</div>
       <div class="record-name" id="recName"></div>
@@ -438,6 +462,14 @@
       </div>
       <button class="record-close" onclick="closeMov('recordMov')">확인 (닫기)</button>
     </div>
+  </div>
+</div>
+
+<canvas class="fx-canvas" id="fxCanvas" aria-hidden="true"></canvas>
+<div class="fx-banner" id="fxBanner" hidden onclick="hideFanfareBanner()">
+  <div class="fx-banner-inner">
+    <div class="fx-banner-title" id="fxTitle"></div>
+    <div class="fx-banner-sub" id="fxSub"></div>
   </div>
 </div>
 
