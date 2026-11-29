@@ -404,9 +404,18 @@ function runLuckyDraw(){
     var el = document.getElementById('luckySlot' + stopped);
     el.classList.remove('spinning'); el.classList.add('hit');
     el.querySelector('.lucky-name').textContent = picked[stopped].no + ' ' + picked[stopped].name;
+    var r = el.getBoundingClientRect(), z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
+    fxBurst((r.left + r.width / 2) * z / window.innerWidth, (r.top + r.height / 2) * z / window.innerHeight, 45, -Math.PI/2, 6.28, 9);
+    fxPlayDing(stopped);
     stopped++;
     if(stopped < picked.length) setTimeout(stopNext, 900);
-    else { clearInterval(spin); _luckyAnimating = false; setTimeout(function(){ renderLuckyResult(true); }, 700); }
+    else {
+      clearInterval(spin); _luckyAnimating = false;
+      setTimeout(function(){
+        renderLuckyResult(true);
+        fanfare('🎉 축하합니다! 🎉', '<b>' + LUCKY.prize + '</b> 당첨<br><span class="fx-names">' + picked.map(function(s){ return escHtml(s.name); }).join(' · ') + '</span>', 5000);
+      }, 600);
+    }
   }
   setTimeout(stopNext, 1800);
 }
@@ -431,6 +440,109 @@ function toggleLuckyReceived(i){
   w.received = !w.received;
   save();
   renderLuckyResult(false); renderRoster();
+}
+
+// ===== 팡파레 (화면 전체 꽃가루 + 큰 축하 문구 + 소리) =====
+// 추첨 결과가 나올 때, 당첨자가 등원할 때 쓴다. 인터넷 없이 돌도록 라이브러리 없이 캔버스로 그린다.
+// 화면 맞춤(html zoom) 아래에서도 실제 화면을 꽉 채우도록 캔버스는 실제 픽셀 기준으로 그린다.
+var FX_COLORS = ['#eb3192','#ffe066','#7b3fe4','#22c3a6','#ff7a45','#4da3ff','#ffffff'];
+var _fx = { parts:[], raf:0, bannerT:0 };
+function fxCanvas(){
+  var c = document.getElementById('fxCanvas');
+  var z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
+  var dpr = window.devicePixelRatio || 1;
+  var W = window.innerWidth, H = window.innerHeight;
+  if(c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  c.style.width = (W / z) + 'px'; c.style.height = (H / z) + 'px';
+  return { c:c, W:W, H:H, dpr:dpr };
+}
+// x,y(실제 화면 비율 0~1)에서 angle 방향으로 n개를 쏜다
+function fxBurst(x, y, n, angle, spread, power){
+  var W = window.innerWidth, H = window.innerHeight;
+  for(var i = 0; i < n; i++){
+    var a = angle + (Math.random() - .5) * spread, v = power * (.55 + Math.random() * .6);
+    _fx.parts.push({ x:x*W, y:y*H, vx:Math.cos(a)*v, vy:Math.sin(a)*v, w:7+Math.random()*9, h:4+Math.random()*6,
+      rot:Math.random()*6.28, vr:(Math.random()-.5)*.35, c:FX_COLORS[(Math.random()*FX_COLORS.length)|0],
+      life:0, max:200+Math.random()*120, round:Math.random() < .25 });
+  }
+  if(!_fx.raf) _fx.raf = requestAnimationFrame(fxFrame);
+}
+function fxRain(n){
+  var W = window.innerWidth;
+  for(var i = 0; i < n; i++) _fx.parts.push({ x:Math.random()*W, y:-20-Math.random()*400, vx:(Math.random()-.5)*2, vy:2+Math.random()*3,
+    w:7+Math.random()*8, h:4+Math.random()*6, rot:Math.random()*6.28, vr:(Math.random()-.5)*.3,
+    c:FX_COLORS[(Math.random()*FX_COLORS.length)|0], life:0, max:320, round:Math.random() < .25 });
+  if(!_fx.raf) _fx.raf = requestAnimationFrame(fxFrame);
+}
+function fxFrame(){
+  var f = fxCanvas(), ctx = f.c.getContext('2d');
+  ctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
+  ctx.clearRect(0, 0, f.W, f.H);
+  _fx.parts = _fx.parts.filter(function(p){ return p.life < p.max && p.y < f.H + 40; });
+  _fx.parts.forEach(function(p){
+    p.life++; p.vy += .18; p.vx *= .985; p.vy *= .985; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+    ctx.save(); ctx.globalAlpha = Math.min(1, (p.max - p.life) / 40);
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
+    if(p.round){ ctx.beginPath(); ctx.arc(0, 0, p.h * .8, 0, 6.28); ctx.fill(); }
+    else ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h * Math.abs(Math.cos(p.rot * 1.7)) + 1);   // 뒤집히며 반짝이는 느낌
+    ctx.restore();
+  });
+  _fx.raf = _fx.parts.length ? requestAnimationFrame(fxFrame) : 0;
+  if(!_fx.raf) ctx.clearRect(0, 0, f.W, f.H);
+}
+
+// 소리 — 첫 클릭·번호 입력 뒤에만 브라우저가 소리를 허락하므로, 실패해도 조용히 넘어간다
+var _fxAudio = null;
+function fxAudio(){
+  try {
+    if(!_fxAudio) _fxAudio = new (window.AudioContext || window.webkitAudioContext)();
+    if(_fxAudio.state === 'suspended') _fxAudio.resume();
+    return _fxAudio;
+  } catch(e){ return null; }
+}
+function fxTone(ac, freq, start, dur, vol, type){
+  var o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+  o.type = type || 'sawtooth'; o.frequency.value = freq;
+  lp.type = 'lowpass'; lp.frequency.value = 2600;
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(vol, start + .03);
+  g.gain.setValueAtTime(vol, start + Math.max(.04, dur - .08));
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(lp); lp.connect(g); g.connect(ac.destination);
+  o.start(start); o.stop(start + dur + .05);
+}
+function fxPlayFanfare(){
+  var ac = fxAudio(); if(!ac) return;
+  var t = ac.currentTime + .05;
+  // 빠빠빠 빠~암 (솔·도·미·솔 → 높은 도 화음)
+  [[392,0,.13],[523,.15,.13],[659,.30,.13],[784,.45,.30],[659,.78,.13],[784,.93,.9]].forEach(function(n){ fxTone(ac, n[0], t+n[1], n[2], .14); });
+  fxTone(ac, 1047, t+.93, .9, .08); fxTone(ac, 523, t+.93, .9, .07, 'triangle');
+}
+function fxPlayDing(i){
+  var ac = fxAudio(); if(!ac) return;
+  var t = ac.currentTime + .02, f = [659, 784, 880, 988, 1175][i % 5];
+  fxTone(ac, f, t, .35, .12, 'triangle'); fxTone(ac, f * 2, t, .25, .04, 'sine');
+}
+
+// 크게 터뜨리기: 양쪽 아래에서 대포 + 위에서 꽃가루 비 + 가운데 큰 글자
+function fanfare(title, sub, ms){
+  fxPlayFanfare();
+  fxBurst(0, 1, 160, -Math.PI/3, .9, 26);
+  fxBurst(1, 1, 160, -Math.PI*2/3, .9, 26);
+  setTimeout(function(){ fxBurst(.5, .35, 140, -Math.PI/2, 6.28, 16); }, 450);
+  setTimeout(function(){ fxRain(220); }, 250);
+  setTimeout(function(){ fxBurst(0, .9, 90, -Math.PI/4, .8, 22); fxBurst(1, .9, 90, -Math.PI*3/4, .8, 22); }, 1100);
+  var b = document.getElementById('fxBanner');
+  document.getElementById('fxTitle').innerHTML = title;
+  document.getElementById('fxSub').innerHTML = sub || '';
+  b.style.animationDuration = (ms || 3500) + 'ms';
+  b.hidden = false; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  clearTimeout(_fx.bannerT);
+  _fx.bannerT = setTimeout(hideFanfareBanner, ms || 3500);
+}
+function hideFanfareBanner(){
+  clearTimeout(_fx.bannerT);
+  document.getElementById('fxBanner').hidden = true;
 }
 
 // ===== 기록 팝업 =====
@@ -461,7 +573,10 @@ function openRecordPopup(sid, isNewBest){
   // 축하 칸이 붙으면 기록 4칸을 한 줄로 줄여 1080 높이에서도 '확인' 버튼까지 보이게 한다 (빼빼로데이와 같은 배치)
   document.getElementById('recordCard').classList.toggle('pepero', pepero || !!win);
   document.getElementById('luckyWinBanner').hidden = !win;
-  if(win) document.getElementById('luckyWinMsg').innerHTML = luckyMonthLabel() + ' 출결 이벤트에 당첨됐어요! <b>원장님께 받아가요~</b>';
+  if(win){
+    document.getElementById('luckyWinMsg').innerHTML = luckyMonthLabel() + ' 출결 이벤트에 당첨됐어요! <b>원장님께 받아가요~</b>';
+    setTimeout(function(){ fanfare('🎁 ' + escHtml(s.name) + ' 당첨! 🎁', '<b>' + LUCKY.prize + '</b> — 원장님께 받아가요~', 3500); }, 150);
+  }
   document.getElementById('recordCard').scrollTop = 0;
 
   document.getElementById('recordMov').classList.add('show');

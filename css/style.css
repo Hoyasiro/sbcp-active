@@ -720,3 +720,21 @@ body.dark .lucky-slot.hit { background:rgba(235,49,146,.15); }
 .lucky-win-msg b { color:#eb3192; }
 /* 원생 명단 — 받기 전인 당첨자 */
 .roster-item.lucky .roster-name::after { content:' 🎁'; }
+
+/* ================= 팡파레 (v2.0) — 화면 전체 꽃가루 + 큰 축하 문구 ================= */
+.fx-canvas { position:fixed; left:0; top:0; z-index:400; pointer-events:none; }
+.fx-banner[hidden] { display:none; }
+.fx-banner { position:fixed; inset:0; z-index:390; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  background:radial-gradient(circle at 50% 50%, rgba(123,63,228,.93), rgba(5,5,93,.96)); }
+.fx-banner.show { animation:fxFade 3.5s ease forwards; }
+.fx-banner-inner { text-align:center; color:#fff; padding:40px 60px; }
+.fx-banner.show .fx-banner-inner { animation:fxPop .7s cubic-bezier(.34,1.56,.64,1) both; }
+.fx-banner-title { font-family:'Outfit','Noto Sans KR',sans-serif; font-size:110px; font-weight:900; letter-spacing:-2px; line-height:1.1;
+  text-shadow:0 6px 0 #c0157a, 0 14px 40px rgba(0,0,0,.45); animation:fxWiggle 1.2s .7s ease-in-out infinite; }
+.fx-banner-sub { margin-top:26px; font-size:40px; font-weight:800; line-height:1.4; text-shadow:0 4px 18px rgba(0,0,0,.4); }
+.fx-banner-sub b { color:#ffe066; }
+.fx-names { display:inline-block; margin-top:14px; padding:10px 30px; border-radius:24px; background:#fff; color:#7b3fe4; font-size:44px; font-weight:900; text-shadow:none; box-shadow:0 10px 30px rgba(0,0,0,.3); }
+@keyframes fxPop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+@keyframes fxWiggle { 0%,100% { transform:rotate(-2deg) scale(1); } 50% { transform:rotate(2deg) scale(1.06); } }
+@keyframes fxFade { 0%,85% { opacity:1; } 100% { opacity:0; } }
+@media (max-width: 768px) { .fx-banner-title { font-size:48px; } .fx-banner-sub { font-size:20px; } .fx-names { font-size:22px; } }
