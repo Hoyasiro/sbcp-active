@@ -51,7 +51,14 @@
           <div class="page-sub">학생 번호를 입력하여 등/하원을 처리합니다.</div>
         </div>
         <div class="header-right">
-          <button class="lucky-btn" id="luckyBtn" onclick="openLuckyDraw()" hidden></button>
+          <div class="lucky-board" id="luckyBoard" hidden>
+            <div class="lb-head">
+              <span class="lb-title">🎁 오늘의 CU 2천원권 당첨자</span>
+              <span class="lb-count" id="luckyBoardCount"></span>
+              <button type="button" class="lb-print" onclick="printLuckyPoster()">🖨 명단 인쇄</button>
+            </div>
+            <div class="lb-slots" id="luckyBoardSlots"></div>
+          </div>
           <div class="date-chip" id="dateChip"></div>
         </div>
       </div>
@@ -193,6 +200,16 @@
                   <span style="color:var(--pink);">주의: 기존 데이터는 덮어쓰기 됩니다!</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="data-section" id="luckyDataSection" hidden>
+            <div class="data-section-title">🎁 11월 출결 이벤트 당첨자</div>
+            <div class="dl-group">
+              <button class="dl-btn dl-backup" onclick="printLuckyPoster()">
+                <span class="dl-icon">🖨</span>
+                <span class="dl-info"><span class="dl-title">당첨자 명단 인쇄 (게시용 A4)</span><span class="dl-desc">11/30 등원해서 공개된 당첨자 · 인쇄 창에서 PDF 저장도 가능 (12/31까지)</span></span>
+              </button>
             </div>
           </div>
 
@@ -445,19 +462,6 @@
       </div>
       <button class="record-close" onclick="closeMov('recordMov')">확인 (닫기)</button>
     </div>
-  </div>
-</div>
-
-<div class="mov" id="luckyMov" onclick="if(event.target===this)closeLuckyDraw()">
-  <div class="msheet lucky-sheet">
-    <div class="mtitle" id="luckyTitle"></div>
-    <div id="luckySetup">
-      <div class="lucky-desc" id="luckyDesc"></div>
-      <div class="lucky-summary" id="luckySummary"></div>
-    </div>
-    <div class="lucky-slots" id="luckySlots" hidden></div>
-    <div class="lucky-foot" id="luckyFoot"></div>
-    <div class="mbtns" id="luckyBtns"></div>
   </div>
 </div>
 

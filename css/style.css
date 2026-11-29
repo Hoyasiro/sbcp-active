@@ -676,36 +676,26 @@ body, .content-card, .list-container, .input-area,
 .pepero-hearts span:nth-child(6) { left:91%; animation-delay:3.7s; font-size:14px; }
 @keyframes peperoFloat { 0% { transform:translateY(0) rotate(-8deg); opacity:0; } 12% { opacity:1; } 100% { transform:translateY(-330px) rotate(14deg); opacity:0; } }
 
-/* ================= 월말 랜덤 추첨 (v2.0, 2026-11 CU 2천원권) ================= */
-.header-right { display:flex; align-items:center; gap:12px; }
-.lucky-btn[hidden] { display:none; }
-.lucky-btn { padding:9px 18px; border:none; border-radius:12px; font-size:15px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; color:#fff;
-  background:linear-gradient(135deg,#7b3fe4,#eb3192); box-shadow:0 4px 14px rgba(123,63,228,.35); animation:luckyPulse 2s ease-in-out infinite; }
-.lucky-btn.drawn { animation:none; background:linear-gradient(135deg,#5a2fb0,#a8237a); }
-@keyframes luckyPulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.05); } }
-.lucky-sheet { max-width:640px; }
-.lucky-sheet .mtitle { margin-bottom:16px; }
-.lucky-desc { font-size:14px; line-height:1.6; color:var(--text); background:var(--pink-light); border-radius:12px; padding:12px 14px; margin-bottom:16px; }
-body.dark .lucky-desc { background:var(--gray); }
-.lucky-summary { margin-top:14px; font-size:14px; color:var(--text2); line-height:1.6; }
-.lucky-summary b { color:var(--pink); }
-.lucky-summary .lucky-ex { color:#e5243b; }
-.lucky-warn { color:#e5243b; font-weight:800; }
-.mbtns button:disabled { opacity:.45; cursor:not-allowed; }
-.lucky-slots[hidden] { display:none; }
-.lucky-slots { display:flex; flex-direction:column; gap:10px; }
-.lucky-slot { display:flex; align-items:center; gap:14px; padding:14px 18px; border-radius:16px; background:var(--gray); border:2px solid var(--border); }
-.lucky-rank { width:36px; height:36px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-family:'Outfit',sans-serif; font-weight:900; color:#fff; background:linear-gradient(135deg,#7b3fe4,#eb3192); }
-.lucky-name { flex:1; font-size:24px; font-weight:900; color:var(--navy); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.lucky-slot.spinning .lucky-name { color:var(--text2); filter:blur(.6px); }
-.lucky-slot.hit { border-color:var(--pink); background:var(--pink-light); animation:luckyHit .45s cubic-bezier(.34,1.56,.64,1); }
-body.dark .lucky-slot.hit { background:rgba(235,49,146,.15); }
-.lucky-slot.received { opacity:.6; }
-@keyframes luckyHit { from { transform:scale(.9); } to { transform:scale(1); } }
-.lucky-recv { flex-shrink:0; padding:8px 12px; border-radius:10px; border:2px solid var(--pink); background:var(--surface); color:var(--pink); font-size:13px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
-.lucky-slot.received .lucky-recv { border-color:#1f9d55; color:#1f9d55; }
-.lucky-foot { margin-top:14px; font-size:13px; color:var(--text2); line-height:1.6; text-align:center; }
-.lucky-foot:empty { display:none; }
+/* ================= 11월 출결 이벤트 — 오늘의 당첨자 (v2.0, 2026-11-30 하루) ================= */
+.header-right { display:flex; align-items:flex-end; gap:12px; }
+.lucky-board[hidden] { display:none; }
+.lucky-board { display:flex; flex-direction:column; gap:6px; padding:8px 12px; border-radius:14px;
+  background:linear-gradient(135deg,rgba(123,63,228,.10),rgba(235,49,146,.10)); border:2px solid rgba(123,63,228,.35); }
+.lb-head { display:flex; align-items:center; gap:10px; }
+.lb-title { font-size:14px; font-weight:900; color:#7b3fe4; }
+body.dark .lb-title { color:#b99bff; }
+.lb-count { font-size:12px; font-weight:800; color:var(--text2); }
+.lb-print { margin-left:auto; padding:3px 10px; border-radius:8px; border:1.5px solid #7b3fe4; background:var(--surface); color:#7b3fe4; font-size:12px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
+.lb-slots { display:flex; gap:6px; }
+.lb-chip { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 10px; border-radius:10px; border:none; font-size:15px; font-weight:900; font-family:'Noto Sans KR',sans-serif; white-space:nowrap;
+  color:#fff; background:linear-gradient(135deg,#7b3fe4,#eb3192); box-shadow:0 3px 10px rgba(235,49,146,.3); cursor:pointer; animation:lbPop .5s cubic-bezier(.34,1.56,.64,1); }
+.lb-no { font-family:'Outfit',sans-serif; font-size:12px; padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.25); }
+.lb-state { font-size:11px; font-weight:800; padding:2px 6px; border-radius:6px; background:#fff; color:#eb3192; }
+.lb-chip.given { background:linear-gradient(135deg,#1f9d55,#36b37e); box-shadow:none; }
+.lb-chip.given .lb-state { color:#1f9d55; }
+.lb-chip.hidden-slot { width:44px; justify-content:center; background:var(--gray); color:var(--text2); box-shadow:none; cursor:default; border:2px dashed var(--border); animation:none; }
+@keyframes lbPop { from { transform:scale(.4); opacity:0; } to { transform:scale(1); opacity:1; } }
+#luckyDataSection[hidden] { display:none; }
 /* 등원 팝업 — 받기 전인 당첨자 */
 .lucky-win[hidden] { display:none; }
 .lucky-win { text-align:center; padding:18px 20px; color:#fff; background:linear-gradient(135deg,#7b3fe4 0%,#eb3192 100%); }
