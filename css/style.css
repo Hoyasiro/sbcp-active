@@ -675,3 +675,48 @@ body, .content-card, .list-container, .input-area,
 .pepero-hearts span:nth-child(5) { left:79%; animation-delay:2.4s; font-size:20px; }
 .pepero-hearts span:nth-child(6) { left:91%; animation-delay:3.7s; font-size:14px; }
 @keyframes peperoFloat { 0% { transform:translateY(0) rotate(-8deg); opacity:0; } 12% { opacity:1; } 100% { transform:translateY(-330px) rotate(14deg); opacity:0; } }
+
+/* ================= 월말 랜덤 추첨 (v2.0, 2026-11 CU 2천원권) ================= */
+.header-right { display:flex; align-items:center; gap:12px; }
+.lucky-btn[hidden] { display:none; }
+.lucky-btn { padding:9px 18px; border:none; border-radius:12px; font-size:15px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; color:#fff;
+  background:linear-gradient(135deg,#7b3fe4,#eb3192); box-shadow:0 4px 14px rgba(123,63,228,.35); animation:luckyPulse 2s ease-in-out infinite; }
+.lucky-btn.drawn { animation:none; background:linear-gradient(135deg,#5a2fb0,#a8237a); }
+@keyframes luckyPulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.05); } }
+.lucky-sheet { max-width:640px; }
+.lucky-sheet .mtitle { margin-bottom:16px; }
+.lucky-desc { font-size:14px; line-height:1.6; color:var(--text); background:var(--pink-light); border-radius:12px; padding:12px 14px; margin-bottom:16px; }
+body.dark .lucky-desc { background:var(--gray); }
+.lucky-label { font-size:13px; font-weight:800; color:var(--navy); margin-bottom:8px; }
+.lucky-label small { font-weight:500; color:var(--text2); }
+.lucky-exclude { display:flex; flex-wrap:wrap; gap:6px; max-height:calc(40vh / var(--ui-zoom, 1)); overflow-y:auto; padding:2px; }
+.lucky-chip { padding:6px 10px; border-radius:10px; border:2px solid var(--border); background:var(--gray); color:var(--navy); font-size:13px; font-weight:700; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
+.lucky-chip.absent { opacity:.45; }
+.lucky-chip.on { border-color:#e5243b; background:#e5243b; color:#fff; opacity:1; text-decoration:line-through; }
+.lucky-summary { margin-top:14px; font-size:14px; color:var(--text2); line-height:1.6; }
+.lucky-summary b { color:var(--pink); }
+.lucky-summary .lucky-ex { color:#e5243b; }
+.mbtns button:disabled { opacity:.45; cursor:not-allowed; }
+.lucky-slots[hidden] { display:none; }
+.lucky-slots { display:flex; flex-direction:column; gap:10px; }
+.lucky-slot { display:flex; align-items:center; gap:14px; padding:14px 18px; border-radius:16px; background:var(--gray); border:2px solid var(--border); }
+.lucky-rank { width:36px; height:36px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-family:'Outfit',sans-serif; font-weight:900; color:#fff; background:linear-gradient(135deg,#7b3fe4,#eb3192); }
+.lucky-name { flex:1; font-size:24px; font-weight:900; color:var(--navy); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lucky-slot.spinning .lucky-name { color:var(--text2); filter:blur(.6px); }
+.lucky-slot.hit { border-color:var(--pink); background:var(--pink-light); animation:luckyHit .45s cubic-bezier(.34,1.56,.64,1); }
+body.dark .lucky-slot.hit { background:rgba(235,49,146,.15); }
+.lucky-slot.received { opacity:.6; }
+@keyframes luckyHit { from { transform:scale(.9); } to { transform:scale(1); } }
+.lucky-recv { flex-shrink:0; padding:8px 12px; border-radius:10px; border:2px solid var(--pink); background:var(--surface); color:var(--pink); font-size:13px; font-weight:800; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
+.lucky-slot.received .lucky-recv { border-color:#1f9d55; color:#1f9d55; }
+.lucky-foot { margin-top:14px; font-size:13px; color:var(--text2); line-height:1.6; text-align:center; }
+.lucky-foot:empty { display:none; }
+/* 등원 팝업 — 받기 전인 당첨자 */
+.lucky-win[hidden] { display:none; }
+.lucky-win { text-align:center; padding:18px 20px; color:#fff; background:linear-gradient(135deg,#7b3fe4 0%,#eb3192 100%); }
+.lucky-win-title { font-size:30px; font-weight:900; letter-spacing:-.5px; animation:peperoRise .6s .2s ease both; }
+.lucky-win-title b { color:#ffe066; }
+.lucky-win-msg { display:inline-block; margin-top:10px; padding:8px 18px; border-radius:14px; background:#fff; color:#5a2fb0; font-size:16px; font-weight:800; animation:peperoRise .6s .35s ease both; }
+.lucky-win-msg b { color:#eb3192; }
+/* 원생 명단 — 받기 전인 당첨자 */
+.roster-item.lucky .roster-name::after { content:' 🎁'; }

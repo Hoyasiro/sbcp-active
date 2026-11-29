@@ -1,5 +1,5 @@
-// [v1.9 업데이트] 앱 버전 — 출결 데스크 오른쪽 원생 명단, 빼빼로데이(2026-11-11) 등원 축하 문구
-var APP_VERSION = 'Acad-atd-03_1.9 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
+// [v2.0 업데이트] 앱 버전 — 11월 월말 CU 2천원권 랜덤 추첨(2026-11-30, 5명)
+var APP_VERSION = 'Acad-atd-03_2.0 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
 var STORAGE_KEY = 'acad-atd-03_1.4';
 
 var DEF_SETTINGS = { academyName:'삼성영어 셀레나', phone:'' };
@@ -161,7 +161,7 @@ function goTab(n){
   document.getElementById('tab-'+n).classList.add('active');
   
   if(n==='home'){
-    renderRecent(); renderRank3Group(); renderBoard(); renderRoster();
+    renderRecent(); renderRank3Group(); renderBoard(); renderRoster(); renderLuckyBtn();
     setTimeout(function(){document.getElementById('numInput').focus();},100);
   }
   if(n==='students') renderStudents();
@@ -203,6 +203,8 @@ document.addEventListener('DOMContentLoaded', function(){
   renderRecent();
   renderRank3Group();
   renderRoster();
+  renderLuckyBtn();
+  setInterval(renderLuckyBtn, 60000);   // 켜 둔 채 날짜가 바뀌어도(11/30 아침) 버튼이 나타나게
   setTimeout(function(){input.focus();}, 100);
   
   // 화면 클릭 시 항상 입력창 포커스 복귀 (홈 화면일때만)
@@ -272,6 +274,165 @@ function processAttend(no){
 var PEPERO_DAY = '2026-11-11';
 function isPeperoDay(){ return today() === PEPERO_DAY; }
 
+// ===== 월말 랜덤 추첨 (2026-11: CU 2천원권 5명) =====
+// 추첨일(DRAW_DATE)부터 출결 데스크 위쪽에 추첨 버튼이 생긴다. 원장이 누르면 그달 1번 이상 등원한 학생 중에서
+// 제외 학생을 빼고 COUNT명을 뽑는다. 결과는 DB.lucky에 저장되어 백업 파일에도 들어가고, 새로고침해도 바뀌지 않는다.
+// 당첨자는 상품을 받기 전까지 등원 팝업에 당첨 안내가 뜨고, 원생 명단 이름 옆에 🎁가 붙는다.
+// ※ 이 저장소는 공개이므로 학생 이름을 코드에 적지 않는다. 제외 학생은 추첨 창에서 고르고, 고른 내용은 이 PC에만 저장된다.
+var LUCKY = { month:'2026-11', drawDate:'2026-11-30', endDate:'2026-12-31', count:5, prize:'CU 2천원권' };
+var _luckyAnimating = false;
+
+function luckyState(){
+  if(!DB.lucky || typeof DB.lucky !== 'object') DB.lucky = {};
+  if(!DB.lucky[LUCKY.month]) DB.lucky[LUCKY.month] = { exclude:[], winners:null, drawnAt:null };
+  return DB.lucky[LUCKY.month];
+}
+function luckyActive(){ var td = today(); return td >= LUCKY.drawDate && td <= LUCKY.endDate; }
+function luckyMonthLabel(){ return Number(LUCKY.month.slice(5,7)) + '월'; }
+// 추첨 대상: 그달 1번 이상 등원 + 제외 목록에 없는 학생
+function luckyEligible(){
+  var ex = luckyState().exclude;
+  return DB.students.filter(function(s){
+    var st = DB.stats[s.id];
+    return st && st.monthly && st.monthly[LUCKY.month] > 0 && ex.indexOf(s.id) < 0;
+  });
+}
+// 받기 전인 당첨 기록 (등원 팝업·명단 표시용)
+function luckyPendingWin(sid){
+  if(!luckyActive() || !DB.lucky || !DB.lucky[LUCKY.month]) return null;
+  var w = DB.lucky[LUCKY.month].winners || [];
+  for(var i = 0; i < w.length; i++) if(w[i].id === sid && !w[i].received) return w[i];
+  return null;
+}
+// 공정한 무작위: Math.random 대신 브라우저 암호 난수로 섞는다 (Fisher–Yates)
+function randInt(n){
+  if(window.crypto && crypto.getRandomValues){
+    var buf = new Uint32Array(1), lim = Math.floor(4294967296 / n) * n;
+    do { crypto.getRandomValues(buf); } while(buf[0] >= lim);
+    return buf[0] % n;
+  }
+  return Math.floor(Math.random() * n);
+}
+function pickRandom(list, k){
+  var a = list.slice();
+  for(var i = a.length - 1; i > 0; i--){ var j = randInt(i + 1); var t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a.slice(0, k);
+}
+
+function renderLuckyBtn(){
+  var btn = document.getElementById('luckyBtn');
+  if(!btn) return;
+  btn.hidden = !luckyActive();
+  if(btn.hidden) return;
+  var drawn = !!luckyState().winners;
+  btn.textContent = drawn ? '🎁 ' + luckyMonthLabel() + ' 당첨자 보기' : '🎁 ' + luckyMonthLabel() + ' ' + LUCKY.prize + ' 추첨';
+  btn.classList.toggle('drawn', drawn);
+}
+
+function openLuckyDraw(){
+  if(!luckyActive()) return;
+  document.getElementById('luckyTitle').textContent = '🎁 ' + luckyMonthLabel() + ' 출결 이벤트 — ' + LUCKY.prize + ' ' + LUCKY.count + '명';
+  if(luckyState().winners) renderLuckyResult(false); else renderLuckySetup();
+  document.getElementById('luckyMov').classList.add('show');
+}
+function closeLuckyDraw(){
+  if(_luckyAnimating) return;   // 뽑는 도중에는 닫히지 않게
+  closeMov('luckyMov');
+}
+
+function renderLuckySetup(){
+  var st = luckyState();
+  document.getElementById('luckySetup').hidden = false;
+  document.getElementById('luckySlots').hidden = true;
+  document.getElementById('luckyFoot').textContent = '';
+  document.getElementById('luckyDesc').innerHTML = '<b>' + luckyMonthLabel() + '에 1번 이상 등원한 학생</b> 중에서 무작위로 <b>' + LUCKY.count + '명</b>을 뽑습니다.<br>한 번 뽑으면 결과가 저장되어 바뀌지 않습니다.';
+  var sorted = [].concat(DB.students).sort(function(a,b){ return a.no.localeCompare(b.no); });
+  document.getElementById('luckyExclude').innerHTML = sorted.map(function(s){
+    var cnt = (DB.stats[s.id] && DB.stats[s.id].monthly && DB.stats[s.id].monthly[LUCKY.month]) || 0;
+    var on = st.exclude.indexOf(s.id) >= 0;
+    return '<button type="button" class="lucky-chip' + (on ? ' on' : '') + (cnt ? '' : ' absent') + '" onclick="toggleLuckyExclude(' + s.id + ')"'
+      + ' title="' + luckyMonthLabel() + ' 등원 ' + cnt + '일">' + escHtml(s.no) + ' ' + escHtml(s.name) + '</button>';
+  }).join('') || '<div class="roster-empty">등록된 원생이 없습니다</div>';
+  var el = luckyEligible();
+  var exNames = DB.students.filter(function(s){ return st.exclude.indexOf(s.id) >= 0; }).map(function(s){ return s.name; });
+  var absent = DB.students.filter(function(s){ var x = DB.stats[s.id]; return !(x && x.monthly && x.monthly[LUCKY.month] > 0) && st.exclude.indexOf(s.id) < 0; }).length;
+  document.getElementById('luckySummary').innerHTML = '추첨 대상 <b>' + el.length + '명</b>'
+    + ' · 제외 ' + (exNames.length ? '<b class="lucky-ex">' + exNames.map(escHtml).join(', ') + '</b>' : '없음')
+    + (absent ? ' · ' + luckyMonthLabel() + ' 미등원 ' + absent + '명(흐리게 표시)은 자동 제외' : '');
+  var can = el.length > 0;
+  document.getElementById('luckyBtns').innerHTML = '<button class="mc" onclick="closeLuckyDraw()">닫기</button>'
+    + '<button class="mk" onclick="runLuckyDraw()"' + (can ? '' : ' disabled') + '>🎲 추첨 시작</button>';
+}
+function toggleLuckyExclude(id){
+  var ex = luckyState().exclude, i = ex.indexOf(id);
+  if(i >= 0) ex.splice(i, 1); else ex.push(id);
+  save();
+  renderLuckySetup();
+}
+
+function runLuckyDraw(){
+  var st = luckyState();
+  if(st.winners || _luckyAnimating) return;
+  var pool = luckyEligible();
+  if(!pool.length) return;
+  var exNames = DB.students.filter(function(s){ return st.exclude.indexOf(s.id) >= 0; }).map(function(s){ return s.name; });
+  if(!confirm('추첨 대상 ' + pool.length + '명 중 ' + Math.min(LUCKY.count, pool.length) + '명을 뽑습니다.\n제외: ' + (exNames.join(', ') || '없음') + '\n\n진행할까요? (뽑은 결과는 바뀌지 않습니다)')) return;
+
+  var picked = pickRandom(pool, LUCKY.count);
+  // 먼저 저장해 두어, 뽑는 화면 도중에 창이 닫혀도 결과가 남게 한다
+  st.winners = picked.map(function(s){ return { id:s.id, no:s.no, name:s.name, received:false }; });
+  st.drawnAt = today() + ' ' + nowT();
+  save();
+  renderLuckyBtn(); renderRoster();
+
+  // 슬롯이 하나씩 멈추는 연출
+  _luckyAnimating = true;
+  document.getElementById('luckySetup').hidden = true;
+  var slots = document.getElementById('luckySlots');
+  slots.hidden = false;
+  slots.innerHTML = picked.map(function(_, i){ return '<div class="lucky-slot spinning" id="luckySlot' + i + '"><span class="lucky-rank">' + (i+1) + '</span><span class="lucky-name">?</span></div>'; }).join('');
+  document.getElementById('luckyBtns').innerHTML = '';
+  document.getElementById('luckyFoot').textContent = '두근두근… 추첨 중입니다';
+  var stopped = 0;
+  var spin = setInterval(function(){
+    for(var i = stopped; i < picked.length; i++){
+      var r = pool[randInt(pool.length)];
+      document.querySelector('#luckySlot' + i + ' .lucky-name').textContent = r.no + ' ' + r.name;
+    }
+  }, 70);
+  function stopNext(){
+    var el = document.getElementById('luckySlot' + stopped);
+    el.classList.remove('spinning'); el.classList.add('hit');
+    el.querySelector('.lucky-name').textContent = picked[stopped].no + ' ' + picked[stopped].name;
+    stopped++;
+    if(stopped < picked.length) setTimeout(stopNext, 900);
+    else { clearInterval(spin); _luckyAnimating = false; setTimeout(function(){ renderLuckyResult(true); }, 700); }
+  }
+  setTimeout(stopNext, 1800);
+}
+
+function renderLuckyResult(justDrawn){
+  var st = luckyState();
+  document.getElementById('luckySetup').hidden = true;
+  var slots = document.getElementById('luckySlots');
+  slots.hidden = false;
+  slots.innerHTML = st.winners.map(function(w, i){
+    return '<div class="lucky-slot hit' + (w.received ? ' received' : '') + '"><span class="lucky-rank">' + (i+1) + '</span>'
+      + '<span class="lucky-name">' + escHtml(w.no) + ' ' + escHtml(w.name) + '</span>'
+      + '<button type="button" class="lucky-recv" onclick="toggleLuckyReceived(' + i + ')">' + (w.received ? '✅ 받음' : '전달 전') + '</button></div>';
+  }).join('');
+  document.getElementById('luckyFoot').innerHTML = (justDrawn ? '🎉 축하합니다! ' : '') + '추첨 ' + escHtml(st.drawnAt)
+    + ' · 상품을 주면 <b>전달 전</b>을 눌러 <b>✅ 받음</b>으로 바꿔 주세요. 받기 전까지 등원 팝업에 당첨 안내가 뜹니다.';
+  document.getElementById('luckyBtns').innerHTML = '<button class="mk" onclick="closeLuckyDraw()">확인 (닫기)</button>';
+}
+function toggleLuckyReceived(i){
+  var w = luckyState().winners[i];
+  if(!w) return;
+  w.received = !w.received;
+  save();
+  renderLuckyResult(false); renderRoster();
+}
+
 // ===== 기록 팝업 =====
 function openRecordPopup(sid, isNewBest){
   var s = DB.students.find(function(x){return x.id===sid;});
@@ -296,7 +457,11 @@ function openRecordPopup(sid, isNewBest){
 
   var pepero = isPeperoDay();
   document.getElementById('peperoBanner').hidden = !pepero;
-  document.getElementById('recordCard').classList.toggle('pepero', pepero);
+  var win = luckyPendingWin(sid);
+  // 축하 칸이 붙으면 기록 4칸을 한 줄로 줄여 1080 높이에서도 '확인' 버튼까지 보이게 한다 (빼빼로데이와 같은 배치)
+  document.getElementById('recordCard').classList.toggle('pepero', pepero || !!win);
+  document.getElementById('luckyWinBanner').hidden = !win;
+  if(win) document.getElementById('luckyWinMsg').innerHTML = luckyMonthLabel() + ' 출결 이벤트에 당첨됐어요! <b>원장님께 받아가요~</b>';
   document.getElementById('recordCard').scrollTop = 0;
 
   document.getElementById('recordMov').classList.add('show');
@@ -410,7 +575,7 @@ function renderRoster(){
     return;
   }
   list.innerHTML = sorted.map(function(s){
-    return '<div class="roster-item"><span class="roster-no">' + escHtml(s.no) + '</span>'
+    return '<div class="roster-item' + (luckyPendingWin(s.id) ? ' lucky' : '') + '"><span class="roster-no">' + escHtml(s.no) + '</span>'
       + '<span class="roster-name">' + escHtml(s.name) + '</span></div>';
   }).join('');
   fitRoster();
@@ -1977,7 +2142,7 @@ document.addEventListener('DOMContentLoaded', function(){
 // 업데이트 파일(SBCP_Update_*.exe)은 프로그램 파일만 바꾼다.
 // 새 버전으로 처음 열렸을 때 한 번만 알려 주어, 업데이트가 적용됐는지 눈으로 확인할 수 있게 한다.
 var LAST_VERSION_KEY = 'acad-last-version';
-var WHATS_NEW = '출결 데스크 오른쪽에 원생 명단(번호·이름)이 항상 표시됩니다.';
+var WHATS_NEW = '11월 30일에 출결 데스크 위쪽 🎁 버튼으로 CU 2천원권 당첨자 5명을 뽑을 수 있습니다.';
 
 document.addEventListener('DOMContentLoaded', function(){
   var prev = null;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_1.9</title>
+<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_2.0</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css">
@@ -37,7 +37,7 @@
       </button>
     </div>
     <div class="side-footer">
-      Desktop Edition v1.9
+      Desktop Edition v2.0
     </div>
   </nav>
 
@@ -50,7 +50,10 @@
           <div class="page-title">출결 데스크</div>
           <div class="page-sub">학생 번호를 입력하여 등/하원을 처리합니다.</div>
         </div>
-        <div class="date-chip" id="dateChip"></div>
+        <div class="header-right">
+          <button class="lucky-btn" id="luckyBtn" onclick="openLuckyDraw()" hidden></button>
+          <div class="date-chip" id="dateChip"></div>
+        </div>
       </div>
       
       <div class="home-grid">
@@ -403,6 +406,10 @@
       <div class="pepero-title">Happy <b>빼빼로</b> Day!</div>
       <div class="pepero-msg">원장님을 찾아가 <b>빼빼로</b>를 받아가요~</div>
     </div>
+    <div class="lucky-win" id="luckyWinBanner" hidden>
+      <div class="lucky-win-title">🎁 <b>CU 2천원권</b> 당첨!</div>
+      <div class="lucky-win-msg" id="luckyWinMsg"></div>
+    </div>
     <div class="record-hero">
       <div class="record-emoji" id="recEmoji">🎉</div>
       <div class="record-name" id="recName"></div>
@@ -438,6 +445,21 @@
       </div>
       <button class="record-close" onclick="closeMov('recordMov')">확인 (닫기)</button>
     </div>
+  </div>
+</div>
+
+<div class="mov" id="luckyMov" onclick="if(event.target===this)closeLuckyDraw()">
+  <div class="msheet lucky-sheet">
+    <div class="mtitle" id="luckyTitle"></div>
+    <div id="luckySetup">
+      <div class="lucky-desc" id="luckyDesc"></div>
+      <div class="lucky-label">추첨에서 뺄 학생 <small>(누르면 선택 · 빨간색 = 제외)</small></div>
+      <div class="lucky-exclude" id="luckyExclude"></div>
+      <div class="lucky-summary" id="luckySummary"></div>
+    </div>
+    <div class="lucky-slots" id="luckySlots" hidden></div>
+    <div class="lucky-foot" id="luckyFoot"></div>
+    <div class="mbtns" id="luckyBtns"></div>
   </div>
 </div>
 
