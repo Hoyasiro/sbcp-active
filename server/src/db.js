@@ -44,6 +44,46 @@ CREATE TABLE IF NOT EXISTS passwords (
   hash       TEXT NOT NULL,
   generation INTEGER NOT NULL DEFAULT 1
 );
+-- 포인트 (설계서 9절). 잔액은 저장하지 않고 이 기록에서 계산한다.
+CREATE TABLE IF NOT EXISTS point_records (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id  INTEGER NOT NULL,
+  date        TEXT NOT NULL,            -- YYYY-MM-DD (하루 한도·당일 취소 기준)
+  time        TEXT NOT NULL,            -- HH:MM
+  kind        TEXT NOT NULL,            -- plus(상점) / minus(벌점) / spend(소진)
+  source      TEXT NOT NULL,            -- manual / attend / improve / keep
+  reason      TEXT NOT NULL,            -- 이유 또는 물건 이름 (글자로 남긴다)
+  amount      INTEGER NOT NULL,         -- 부호 포함 (+10, -30, -100)
+  teacher     TEXT NOT NULL,            -- 선생님 이름, 자동이면 '자동'
+  exempt      INTEGER NOT NULL DEFAULT 0,  -- 하루 한도에서 뺌
+  week        TEXT,                     -- 보너스 대상 주 (월요일)
+  canceled_at TEXT,
+  canceled_by TEXT
+);
+CREATE INDEX IF NOT EXISTS point_records_student ON point_records(student_id);
+CREATE INDEX IF NOT EXISTS point_records_date ON point_records(date);
+CREATE TABLE IF NOT EXISTS point_items (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  name   TEXT NOT NULL,
+  price  INTEGER NOT NULL,
+  sort   INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS point_presets (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind   TEXT NOT NULL,                 -- plus / minus
+  name   TEXT NOT NULL,
+  amount INTEGER NOT NULL,              -- 양수로 저장, 벌점은 차감
+  exempt INTEGER NOT NULL DEFAULT 0,
+  sort   INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS point_teachers (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  name   TEXT NOT NULL,
+  sort   INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token      TEXT PRIMARY KEY,
   role       TEXT NOT NULL,
@@ -67,9 +107,14 @@ function open(dataDir) {
   return { db, file };
 }
 
-// 여러 문장을 한 번에 성공시키거나 한 번에 취소한다
+// 여러 문장을 한 번에 성공시키거나 한 번에 취소한다.
+// 이미 트랜잭션 안이면 바깥 트랜잭션에 그대로 합친다 (예: 백업 불러오기 안에서 포인트 설정 저장).
+const depth = new WeakMap();
 function tx(db, fn) {
+  const d = depth.get(db) || 0;
+  if (d > 0) return fn();
   db.exec('BEGIN IMMEDIATE');
+  depth.set(db, 1);
   try {
     const out = fn();
     db.exec('COMMIT');
@@ -77,6 +122,8 @@ function tx(db, fn) {
   } catch (e) {
     db.exec('ROLLBACK');
     throw e;
+  } finally {
+    depth.set(db, 0);
   }
 }
 

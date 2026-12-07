@@ -141,6 +141,7 @@ class Store {
       for (const old of this.q.students.all()) {
         if (!keep.has(old.id)) {
           this.db.prepare('DELETE FROM attendance WHERE student_id = ?').run(old.id);
+          this.db.prepare('DELETE FROM point_records WHERE student_id = ?').run(old.id);   // 설계서 9-2: 포인트 기록도 함께
           this.db.prepare('DELETE FROM students WHERE id = ?').run(old.id);
         }
       }
@@ -204,6 +205,7 @@ class Store {
       this.q.kvSet.run('settings', JSON.stringify({ ...DEF_SETTINGS, ...(isObj(obj.settings) ? obj.settings : {}) }));
       this.q.kvSet.run('weekly', JSON.stringify(isObj(obj.weekly) ? obj.weekly : {}));
       this.q.kvSet.run('lucky', JSON.stringify(isObj(obj.lucky) ? obj.lucky : {}));
+      if (this.points) this.points.importAll(obj.points, ids);
       this.bump();
     });
     return { students: students.length, attendanceDays: new Set(rows.map((r) => r[0])).size };
@@ -215,6 +217,7 @@ class Store {
     return {
       students: st.students, attendance: st.attendance, stats: {}, holidays: st.holidays,
       settings: st.settings, weekly: st.weekly, lucky: st.lucky, backupAt, appVersion,
+      points: this.points ? this.points.exportAll() : undefined,
     };
   }
 }

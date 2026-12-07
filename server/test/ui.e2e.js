@@ -149,6 +149,143 @@ async function nasTest(browser) {
   }
 }
 
+// 포인트 화면: 선생님 폰에서 상점·벌점·매점·기록·여러 명, 원장님 설정, 등원 화면의 포인트 표시
+async function pointsTest(browser) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbcp-e2e-pt-'));
+  const app = createApp({ dataDir, staticDir: ROOT });
+  const server = http.createServer(app.handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const errors = [];
+  const api = (page, method, url, body) => page.evaluate(([m, u, b]) => fetch(u, {
+    method: m, headers: { 'Content-Type': 'application/json', 'X-SBCP': '1' }, body: b ? JSON.stringify(b) : undefined,
+  }).then((r) => r.json()), [method, url, body]);
+  try {
+    // 준비: 원장님이 설정하고 학생 3명 등록 (API로)
+    const ownerCtx = await browser.newContext();
+    const owner = await ownerCtx.newPage();
+    await owner.goto(base + 'api/health');
+    await api(owner, 'POST', '/api/setup', { teacher: 'teach1', owner: 'owner1' });
+    await api(owner, 'POST', '/api/import', { backup: { students: [
+      { id: 11, no: '01', name: '김민준' }, { id: 12, no: '02', name: '이서연' }, { id: 13, no: '03', name: '박지훈' },
+    ], attendance: {} } });
+
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    const phone = await phoneCtx.newPage();
+    phone.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    phone.on('dialog', (d) => d.accept());
+    await phone.goto(base);
+    await phone.waitForFunction(() => window.NAS && NAS.isLoaded());
+    assert.ok(await phone.isVisible('#tab-points'), '아래 메뉴에 포인트가 있다');
+
+    // 포인트 화면은 선생님 비밀번호
+    await phone.click('#tab-points');
+    await phone.waitForSelector('#nasLock.show');
+    await phone.fill('#nasLockPw', 'teach1');
+    await phone.click('#nasLockOk');
+    await phone.waitForSelector('#screen-points.active');
+    await phone.waitForSelector('.pt-row');
+    await shot(phone, '10-points-list');
+
+    // 학생을 누르고 과제 완료 → 선생님 이름부터 고르게 한다
+    await phone.click('.pt-row[data-sid="11"]');
+    await phone.waitForSelector('#ptMov.show .pt-btn.plus');
+    await shot(phone, '11-points-sheet');
+    await phone.click('.pt-btn.plus:has-text("과제 완료")');
+    await phone.waitForSelector('[data-t="매니저샘"]');
+    await phone.click('[data-t="매니저샘"]');
+    await phone.waitForFunction(() => DB.points.balances[11] && DB.points.balances[11].balance === 30);
+    // 창은 열린 채로 남고, 이름을 기억해서 다음에는 바로 준다
+    await phone.click('.pt-btn.plus:has-text("단어시험 만점")');
+    await phone.waitForFunction(() => DB.points.balances[11].balance === 80);
+    await phone.waitForSelector('#ptMov.show .pt-head .big');
+    assert.match(await phone.textContent('#ptMov .pt-head .big'), /80/);
+
+    // 벌점 직접 쓰기
+    await phone.click('#ptMov [data-tab="minus"]');
+    await phone.fill('#ptReason', '떠들기');
+    await phone.fill('#ptAmount', '5');
+    await phone.click('#ptCustomGo');
+    await phone.waitForFunction(() => DB.points.balances[11].balance === 75);
+
+    // 매점: 과자(100)는 모자라서 못 누른다
+    await phone.click('#ptMov [data-tab="shop"]');
+    assert.equal(await phone.isDisabled('[data-item]:has-text("과자 1봉지")'), true);
+    await shot(phone, '12-points-shop');
+
+    // 기록 → 방금 벌점 취소
+    await phone.click('#ptMov [data-tab="log"]');
+    await phone.waitForSelector('.pt-rec');
+    await shot(phone, '13-points-log');
+    await phone.click('.pt-rec:has-text("떠들기") button');
+    await phone.waitForFunction(() => DB.points.balances[11].balance === 80);
+    await phone.waitForSelector('.pt-rec.x:has-text("떠들기")');
+    await phone.click('#ptClose');
+
+    // 여러 명 한 번에 (매니저샘): 02, 03에 수업 태도 우수
+    await phone.click('#ptMulti');
+    await phone.click('.pt-row[data-sid="12"]');
+    await phone.click('.pt-row[data-sid="13"]');
+    assert.match(await phone.textContent('#ptDockText'), /2명/);
+    await shot(phone, '14-points-multi');
+    await phone.click('#ptDockGo');
+    await phone.click('.pt-btn.plus:has-text("수업 태도 우수")');
+    await phone.waitForFunction(() => DB.points.balances[12] && DB.points.balances[12].balance === 20 && DB.points.balances[13].balance === 20);
+
+    // 하루 한도 (학생 1명당 300): 김민준은 이미 80 → 만점 50 × 5번째에 막힌다
+    await phone.waitForSelector('#ptDock', { state: 'hidden' });   // 여러 명에게 준 뒤에는 고르기가 풀린다
+    await phone.click('.pt-row[data-sid="11"]');
+    for (let i = 0; i < 4; i++) {
+      await phone.click('.pt-btn.plus:has-text("단어시험 만점")');
+      await phone.waitForFunction((n) => DB.points.balances[11].balance === n, 80 + 50 * (i + 1));
+    }
+    await phone.click('.pt-btn.plus:has-text("단어시험 만점")');
+    await phone.waitForFunction(() => /한도/.test(document.getElementById('toast').textContent));
+    assert.equal(await phone.evaluate(() => DB.points.balances[11].balance), 280);
+    // 이제 과자로 바꿀 수 있다
+    await phone.click('#ptMov [data-tab="shop"]');
+    await phone.click('[data-item]:has-text("과자 1봉지")');
+    await phone.waitForFunction(() => DB.points.balances[11].balance === 180 && DB.points.balances[11].earned === 280);
+    await phone.click('#ptClose');
+
+    // 포인트 설정은 원장님 비밀번호
+    await phone.click('#ptSettings');
+    await phone.waitForSelector('#nasLock.show');
+    assert.match(await phone.textContent('#nasLockTitle'), /원장님/);
+    await phone.fill('#nasLockPw', 'owner1');
+    await phone.click('#nasLockOk');
+    await phone.waitForSelector('#psSave');
+    await shot(phone, '15-points-settings');
+    await phone.fill('#psAtt', '15');
+    await phone.click('#psSave');
+    await phone.waitForFunction(() => DB.points.config.settings.attendPoints === 15);
+
+    // 학원 PC: 등원하면 포인트가 보인다
+    const pcCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const pc = await pcCtx.newPage();
+    pc.on('pageerror', (e) => errors.push(`pc: ${e.message}`));
+    await pc.goto(base);
+    await pc.waitForFunction(() => window.NAS && NAS.isLoaded());
+    await pc.fill('#numInput', '01');
+    await pc.waitForSelector('#recordMov.show');
+    assert.match(await pc.textContent('#resultSub'), /포인트 195점 \(출석 \+15\)/);
+    assert.match(await pc.textContent('#recStatus'), /포인트 195점/);
+    await shot(pc, '16-checkin-points');
+    // 학생 화면(비밀번호 없음)은 포인트 목록을 받지 않는다
+    assert.equal(await pc.evaluate(() => DB.points), null);
+    // 폰에 4초 안에 반영
+    await phone.waitForFunction(() => DB.points.balances[11].balance === 195, null, { timeout: 8000 });
+
+    assert.deepEqual(errors, []);
+    console.log('✅ 포인트 화면 시험 통과');
+    await ownerCtx.close(); await phoneCtx.close(); await pcCtx.close();
+  } finally {
+    await new Promise((r) => server.close(r));
+    app.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+}
+
 async function desktopTest(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
@@ -183,6 +320,7 @@ async function desktopTest(browser) {
   const browser = await chromium.launch();
   try {
     await nasTest(browser);
+    await pointsTest(browser);
     await desktopTest(browser);
   } finally {
     await browser.close();

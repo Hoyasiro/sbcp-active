@@ -10,6 +10,7 @@ const { open } = require('./db');
 const { Store, UserError } = require('./store');
 const { Auth, AuthError } = require('./auth');
 const { Backups } = require('./backup');
+const { Points } = require('./points');
 
 const SERVER_VERSION = 'NAS 0.1';
 const UNDO_MS = 10 * 1000;            // 학생 본인 취소(화면은 6초) + 여유
@@ -45,6 +46,8 @@ function stamp(d) { return `${localDate(d).replace(/-/g, '')}-${p2(d.getHours())
 function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, backupKeepDays = 30 }) {
   const { db } = open(dataDir);
   const store = new Store(db);
+  const points = new Points(db, store);
+  store.points = points;
   const auth = new Auth(db, { ...authOpts, now: () => now().getTime() });
   const backups = new Backups(db, dataDir, { keepDays: backupKeepDays, now });
   const undo = new Map();   // 토큰 → { date, sid, prev, expires }
@@ -188,12 +191,21 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
 
     'GET /api/version': () => ({ version: store.version() }),
 
-    'GET /api/state': (req, ctx) => ({ ...store.state({ withContacts: allowed(ctx.role, 'teacher') }), today: localDate(now()) }),
+    'GET /api/state': (req, ctx) => {
+      const teacher = allowed(ctx.role, 'teacher');
+      const out = { ...store.state({ withContacts: teacher }), today: localDate(now()) };
+      if (teacher) out.points = { balances: points.balances(), config: points.config() };
+      return out;
+    },
 
     'POST /api/attend': async (req) => {
       const b = await readJson(req);
       const d = now();
-      const r = store.attend(b.no, localDate(d), localTime(d));
+      const date = localDate(d); const time = localTime(d);
+      points.runWeeklyBonus(date, time);   // 월요일 첫 등원 때 지난주 보너스가 먼저 들어가 있게
+      const r = store.attend(b.no, date, time);
+      if (r.kind === 'in') points.onCheckIn(r.student.id, date, time);
+      if (r.kind === 'in' || r.kind === 'out') r.points = points.checkInSummary(r.student.id, date);
       if (r.kind === 'in' || r.kind === 'out') {
         cleanUndo();
         const token = crypto.randomBytes(16).toString('hex');
@@ -211,6 +223,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       if (!u) throw new UserError('취소할 수 있는 시간이 지났습니다.');
       undo.delete(b.token);
       store.restoreAttendance(u.date, u.sid, u.prev);
+      if (!u.prev) points.onAttendRemoved(u.sid, u.date, localTime(now()));
       return { ok: true };
     },
 
@@ -219,9 +232,48 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       const date = String(b.date || '');
       // 선생님은 오늘 기록만, 원장님은 지난 기록도 지울 수 있다
       if (ctx.role !== 'owner' && date !== localDate(now())) throw new AuthError('지난 날짜 기록은 원장님만 지울 수 있습니다.', 403);
-      const ok = store.deleteAttendance(date, Number(b.sid), b.field === 'outTime' ? 'outTime' : 'all');
+      const field = b.field === 'outTime' ? 'outTime' : 'all';
+      const ok = store.deleteAttendance(date, Number(b.sid), field);
       if (!ok) throw new UserError('지울 기록이 없습니다.');
+      if (field === 'all') points.onAttendRemoved(Number(b.sid), date, localTime(now()));
       return { ok: true };
+    } },
+
+    // ----- 포인트 (설계서 9절) -----
+    'GET /api/points': { need: 'teacher', fn: () => ({ balances: points.balances(), config: points.config() }) },
+
+    'GET /api/points/records': { need: 'teacher', fn: (req) => {
+      const q = new URL(req.url, 'http://x').searchParams;
+      return { records: points.records({ studentId: q.get('student'), limit: q.get('limit') }) };
+    } },
+
+    'POST /api/points/give': { need: 'teacher', fn: async (req) => {
+      const b = await readJson(req);
+      const d = now();
+      return points.give(b, localDate(d), localTime(d));
+    } },
+
+    'POST /api/points/redeem': { need: 'teacher', fn: async (req) => {
+      const b = await readJson(req);
+      const d = now();
+      return points.redeem(b, localDate(d), localTime(d));
+    } },
+
+    'POST /api/points/cancel': { need: 'teacher', fn: async (req, ctx) => {
+      const b = await readJson(req);
+      const d = now();
+      try {
+        return points.cancel(b, ctx.role, localDate(d), localTime(d));
+      } catch (e) {
+        if (e.needOwner) throw Object.assign(new AuthError(e.message, 401), { need: 'owner' });
+        throw e;
+      }
+    } },
+
+    'PUT /api/points/config': { need: 'owner', fn: async (req) => {
+      const b = await readJson(req);
+      points.setConfig(b);
+      return { ok: true, config: points.config() };
     } },
 
     'GET /api/backup': { need: 'owner', fn: () => {
@@ -268,7 +320,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       const out = await route(req, ctx, res);
       send(res, 200, out);
     } catch (e) {
-      if (e instanceof AuthError) return send(res, e.status, { error: e.message });
+      if (e instanceof AuthError) return send(res, e.status, { error: e.message, need: e.need });
       if (e instanceof UserError) return send(res, 400, { error: e.message });
       console.error(e);
       send(res, 500, { error: '서버에서 문제가 생겼습니다.' });
@@ -281,7 +333,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
     const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
     const tag = '<script src="js/main.js"></script>';
     if (!html.includes(tag)) throw new Error('index.html에서 main.js 스크립트를 찾지 못했습니다.');
-    return html.replace(tag, `<script src="js/nas.js"></script>\n${tag}`);
+    return html.replace(tag, `<script src="js/nas.js"></script>\n<script src="js/nas-points.js"></script>\n${tag}`);
   };
 
   function handleStatic(req, res, pathname) {
@@ -319,10 +371,11 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
   // 하루 한 번 자동 백업 (시작할 때와 매시간 확인)
   function dailyBackup() {
     try { backups.daily(localDate(now())); } catch (e) { console.error('자동 백업 실패:', e); }
+    try { const d = now(); points.runWeeklyBonus(localDate(d), localTime(d)); } catch (e) { console.error('출석 보너스 계산 실패:', e); }
     try { auth.sweep(); } catch (e) { console.error(e); }
   }
 
-  return { handler, store, auth, backups, db, dailyBackup, close: () => db.close() };
+  return { handler, store, auth, backups, points, db, dailyBackup, close: () => db.close() };
 }
 
 module.exports = { createApp, SERVER_VERSION };

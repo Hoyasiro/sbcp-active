@@ -9,7 +9,7 @@
   var POLL_MS = 4000;                 // 다른 기기에서 바뀐 내용을 확인하는 간격
   var IDLE_MS = 5 * 60 * 1000;        // 비밀번호로 연 화면이 조작 없이 이만큼 지나면 잠근다
   var SYNCED = ['students', 'holidays', 'settings', 'weekly', 'lucky'];
-  var TAB_ROLE = { students:'owner', data:'owner', settings:'owner', report:'teacher' };
+  var TAB_ROLE = { students:'owner', data:'owner', settings:'owner', report:'teacher', points:'teacher' };
   var ROLE_NAME = { teacher:'선생님', owner:'원장님' };
 
   var status = { role:'none', desk:false, today:null };
@@ -18,6 +18,8 @@
   var snapshot = {};                  // 마지막으로 서버와 맞춘 묶음 (JSON 문자열)
   var saving = 0;
   var lastActive = Date.now();
+  var hooks = { tab: [], refresh: [], lock: [] };   // 포인트 화면(nas-points.js) 등이 붙는 자리
+  function fire(name, arg){ hooks[name].forEach(function(fn){ try { fn(arg); } catch(e){ console.error(e); } }); }
 
   // ----- 서버 요청 -----
   function request(method, url, body, retried){
@@ -58,6 +60,7 @@
     DB.settings = st.settings;
     DB.weekly = st.weekly;
     DB.lucky = st.lucky;
+    DB.points = st.points || null;   // 선생님 비밀번호가 있을 때만 서버가 보내 준다
     DB.stats = {};
     if(typeof ensureWeekly === 'function') ensureWeekly();
     status.today = st.today;
@@ -89,6 +92,15 @@
     }
     if(id === 'students') renderStudents();
     if(id === 'settings' && typeof renderHolidays === 'function') renderHolidays();
+    fire('refresh');
+  }
+
+  function refresh(){ return loadState().then(rerender); }
+
+  function requireRole(need){
+    return refreshStatus().catch(function(){}).then(function(){
+      if(!roleOk(need)) return askPassword(need);
+    });
   }
 
   // ----- 저장: 바뀐 묶음만 서버로 보낸다 -----
@@ -196,6 +208,8 @@
     request('POST', '/api/login', { role: role, password: pw }, true).then(function(){
       return refreshStatus();
     }).then(function(){
+      return refresh();   // 권한이 바뀌면 받을 수 있는 내용(포인트 등)도 달라진다
+    }).then(function(){
       lastActive = Date.now();
       closeLock(null);
     }).catch(function(e){
@@ -264,7 +278,8 @@
   }
 
   function lockAll(quiet){
-    return request('POST', '/api/logout', {}).then(refreshStatus).then(function(){
+    fire('lock');
+    return request('POST', '/api/logout', {}).then(refreshStatus).then(refresh).then(function(){
       if(!quiet) showToast('🔒 잠갔습니다.');
     }).catch(function(){});
   }
@@ -368,6 +383,14 @@
     enterTab: enterTab,
     onHome: onHome,
     isLoaded: function(){ return loaded; },
+    request: function(method, url, body){ return request(method, url, body); },
+    status: function(){ return status; },
+    refresh: refresh,
+    requireRole: requireRole,
+    tabShown: function(n){ fire('tab', n); },
+    onTab: function(fn){ hooks.tab.push(fn); },
+    onRefresh: function(fn){ hooks.refresh.push(fn); },
+    onLock: function(fn){ hooks.lock.push(fn); },
     today: function(){ return status.today || today(); },
   };
 })();

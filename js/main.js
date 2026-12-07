@@ -174,6 +174,7 @@ function goTab(n, nasChecked){
   if(n==='settings'){ loadSettings(); renderKeyStatus(); renderUiSettings(); }
   if(n==='data'){ renderReportHistory('dataHistoryList', 50); renderBackupInfo(); renderLuckyBoard(); }
   if(n==='report'){ fillStudentSelect(); renderReportHistory('reportHistoryList', 5); renderAutoStatus(); }
+  if(window.NAS) NAS.tabShown(n);   // NAS 버전 전용 화면(포인트)
 }
 
 // ===== 출결 입력 처리 =====
@@ -304,6 +305,14 @@ function processAttendNas(no){
       NAS.undoAttend(r.undoToken).then(function(){ revertAttendLocal(s.id, field, r.date); })
         .catch(function(e){ showToast('⚠️ ' + e.message); });
     });
+    // 등원하면 학생 본인 포인트를 잠깐 보여 준다 (설계서 9-5)
+    if(r.kind === 'in' && r.points && window.NASPoints){
+      var pt = NASPoints.checkInText(r.points);
+      var sub = document.getElementById('resultSub');
+      sub.textContent = sub.textContent + ' · ' + pt;
+      var rs = document.getElementById('recStatus');
+      if(rs) rs.textContent = rs.textContent + ' · ' + pt;
+    }
   }).catch(function(e){
     showResult('error', '연결 오류', e.message);
   }).then(function(){
