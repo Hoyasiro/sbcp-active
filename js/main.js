@@ -1521,7 +1521,7 @@ function buildReportData(st){
 
 var CLAUDE_URL       = 'https://api.anthropic.com/v1/messages';
 var CLAUDE_VERSION   = '2026-10-21';
-var CLAUDE_MODEL     = 'claude-opus-5-5';
+var CLAUDE_MODEL     = 'claude-haiku-5-5';   // 짧은 리포트 문장용. 더 높은 품질이 필요하면 'claude-opus-5-5'
 var CLAUDE_EFFORT    = 'low';          // 짧은 문장 작성이라 생각을 깊게 할 필요가 없다
 var CLAUDE_MAX_TOKENS = 4000;          // 생각 + 3~5문장에 넉넉한 값
 var CLAUDE_TIMEOUT   = 60000;
@@ -1596,14 +1596,12 @@ async function callReportApi(data, tone, keyOverride){
         'Content-Type': 'application/json',
         'x-api-key': key,
         'anthropic-version': CLAUDE_VERSION,
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
         model: CLAUDE_MODEL,
         max_tokens: CLAUDE_MAX_TOKENS,
         output_config: { effort: CLAUDE_EFFORT },
-        fallbacks: 'default',          // 안전 필터가 거절하면 서버가 다른 모델로 다시 시도
         system: REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent,
         messages: [{ role: 'user', content: data }]
       }),
