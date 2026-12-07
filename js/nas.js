@@ -9,7 +9,7 @@
   var POLL_MS = 4000;                 // 다른 기기에서 바뀐 내용을 확인하는 간격
   var IDLE_MS = 5 * 60 * 1000;        // 비밀번호로 연 화면이 조작 없이 이만큼 지나면 잠근다
   var SYNCED = ['students', 'holidays', 'settings', 'weekly', 'lucky'];
-  var TAB_ROLE = { students:'owner', data:'owner', settings:'owner', report:'teacher', points:'teacher' };
+  var TAB_ROLE = { students:'owner', data:'owner', settings:'owner', report:'teacher', points:'teacher', today:'teacher' };
   var ROLE_NAME = { teacher:'선생님', owner:'원장님' };
 
   var status = { role:'none', desk:false, today:null };
@@ -18,7 +18,7 @@
   var snapshot = {};                  // 마지막으로 서버와 맞춘 묶음 (JSON 문자열)
   var saving = 0;
   var lastActive = Date.now();
-  var hooks = { tab: [], refresh: [], lock: [] };   // 포인트 화면(nas-points.js) 등이 붙는 자리
+  var hooks = { tab: [], refresh: [], lock: [], boot: [] };   // 포인트 화면(nas-points.js) 등이 붙는 자리
   function fire(name, arg){ hooks[name].forEach(function(fn){ try { fn(arg); } catch(e){ console.error(e); } }); }
 
   // ----- 서버 요청 -----
@@ -288,7 +288,9 @@
     var active = document.querySelector('.screen.active');
     var tab = active ? active.id.replace('screen-', '') : 'home';
     if(!needRole(tab) || Date.now() - lastActive < IDLE_MS) return;
-    goTab('home');
+    // 선생님 폰은 선생님 화면을 계속 열어 둔다. 원장님 화면만 잠근다 (설계서 3-2)
+    if(!status.desk && needRole(tab) !== 'owner') return;
+    goTab(document.body.classList.contains('nas-phone') ? 'today' : 'home');
     if(status.desk) lockAll(true);
     showToast('🔒 5분 동안 조작이 없어 잠갔습니다.');
   }
@@ -304,6 +306,9 @@
         '<div class="set-group" id="nasSettings">' +
         '<div class="set-title">🖥️ NAS 서버</div>' +
         '<p class="holiday-desc" id="nasInfo"></p>' +
+        '<div class="frow"><label>선생님 폰 즐겨찾기 (폰 카메라로 찍기)</label>' +
+        '<div style="display:flex;gap:12px;align-items:center"><div id="nasQr" style="background:#fff;padding:6px;border-radius:10px;line-height:0"></div>' +
+        '<div class="holiday-desc" id="nasAddr" style="word-break:break-all"></div></div></div>' +
         '<div class="frow"><label>이 기기를 출결 데스크로 쓰기</label>' +
         '<div class="holiday-add"><span id="nasDeskState" style="flex:1;align-self:center"></span><button class="holiday-btn" id="nasDeskBtn"></button></div></div>' +
         '<p class="holiday-desc">출결 데스크로 정한 기기는 비밀번호를 기억하지 않고, 출결 화면으로 돌아가거나 5분 동안 조작이 없으면 잠급니다. 학원 PC에만 켜 주세요.</p>' +
@@ -342,6 +347,12 @@
       });
     }
     document.getElementById('nasInfo').textContent = (status.serverVersion || 'NAS') + ' · 데이터는 NAS에 저장됩니다.';
+    // 지금 이 화면을 연 주소를 QR로 보여 준다. 공유기를 바꿔 주소가 달라지면 폰으로 다시 찍으면 된다 (설계서 2-1)
+    var addr = location.origin + '/';
+    document.getElementById('nasAddr').innerHTML = '<b>' + escHtml(addr) + '</b><br>폰에서 이 주소를 열고 홈 화면에 추가하세요.';
+    if(window.qrcode){
+      try { var q = qrcode(0, 'M'); q.addData(addr); q.make(); document.getElementById('nasQr').innerHTML = q.createSvgTag(3, 0); } catch(e){}
+    }
     document.getElementById('nasDeskState').textContent = status.desk ? '✅ 출결 데스크' : '일반 기기 (폰 등)';
     document.getElementById('nasDeskBtn').textContent = status.desk ? '해제' : '데스크로 지정';
     request('GET', '/api/backups').then(function(r){
@@ -360,6 +371,7 @@
       loaded = true;
       init();
       if(typeof renderBoard === 'function') renderBoard();
+      fire('boot');
       setInterval(poll, POLL_MS);
       setInterval(idleCheck, 15000);
       ['pointerdown', 'keydown'].forEach(function(t){
@@ -391,6 +403,7 @@
     onTab: function(fn){ hooks.tab.push(fn); },
     onRefresh: function(fn){ hooks.refresh.push(fn); },
     onLock: function(fn){ hooks.lock.push(fn); },
+    onBoot: function(fn){ hooks.boot.push(fn); },
     today: function(){ return status.today || today(); },
   };
 })();

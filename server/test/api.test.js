@@ -285,7 +285,7 @@ test('화면 파일: index.html에 nas.js를 끼워 내주고, 다른 폴더는 
     const d = device(s.base);
     const html = await d.call('GET', '/');
     assert.equal(html.status, 200);
-    assert.match(html.text, /<script src="js\/nas\.js"><\/script>\s*<script src="js\/nas-points\.js"><\/script>\s*<script src="js\/main\.js"><\/script>/);
+    assert.match(html.text, /<script src="js\/nas\.js"><\/script>\s*<script src="js\/nas-points\.js"><\/script>\s*<script src="js\/nas-teacher\.js"><\/script>\s*<script src="js\/main\.js"><\/script>/);
     assert.equal((await d.call('GET', '/js/main.js')).status, 200);
     assert.equal((await d.call('GET', '/docs/인수인계서.md')).status, 404);
     assert.equal((await d.call('GET', '/server/src/app.js')).status, 404);
@@ -318,5 +318,32 @@ test('데이터 버전: 바뀔 때마다 올라가 다른 기기가 새로 받�
     assert.ok(v2 > v1);
     await d.call('POST', '/api/attend', { no: '99' });
     assert.equal((await d.call('GET', '/api/version')).body.version, v2, '없는 번호는 버전을 올리지 않는다');
+  } finally { await s.close(); }
+});
+
+test('학부모 연락처: 원장님이 저장, 선생님은 보고, 학생 화면에는 없고, 연락처 없이 저장해도 지켜진다', async () => {
+  const s = await start();
+  try {
+    const owner = await setupWithData(s);
+    const base = (await owner.call('GET', '/api/state')).body.students;
+    const withC = base.map((x) => (x.no === '01' ? { ...x, momPhone: '010-1234-5678', momSms: true, dadPhone: '', dadSms: false } : x));
+    assert.equal((await owner.call('PUT', '/api/collections/students', { data: withC })).status, 200);
+    // 잘못된 번호는 거절
+    const bad = withC.map((x) => (x.no === '01' ? { ...x, dadPhone: '12345' } : x));
+    assert.equal((await owner.call('PUT', '/api/collections/students', { data: bad })).status, 400);
+    const teacher = device(s.base);
+    await teacher.call('POST', '/api/login', { role: 'teacher', password: 'tttt' });
+    let st = (await teacher.call('GET', '/api/state')).body.students.find((x) => x.no === '01');
+    assert.equal(st.momPhone, '01012345678');
+    assert.equal(st.momSms, true);
+    assert.equal(st.dadSms, false);
+    const desk = device(s.base);
+    assert.equal((await desk.call('GET', '/api/state')).body.students[0].momPhone, undefined);
+    // 연락처 칸 없이(예: 이름만 고친 목록) 저장해도 연락처는 그대로
+    const plain = base.map((x) => ({ id: x.id, no: x.no, name: x.name + '', level: 'Lv.9' }));
+    await owner.call('PUT', '/api/collections/students', { data: plain });
+    st = (await teacher.call('GET', '/api/state')).body.students.find((x) => x.no === '01');
+    assert.equal(st.momPhone, '01012345678');
+    assert.equal(st.level, 'Lv.9');
   } finally { await s.close(); }
 });

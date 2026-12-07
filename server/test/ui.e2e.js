@@ -178,12 +178,14 @@ async function pointsTest(browser) {
     await phone.waitForFunction(() => window.NAS && NAS.isLoaded());
     assert.ok(await phone.isVisible('#tab-points'), '아래 메뉴에 포인트가 있다');
 
-    // 포인트 화면은 선생님 비밀번호
-    await phone.click('#tab-points');
+    // 폰은 "출결 확인"으로 시작하며 선생님 비밀번호를 묻는다. 한 번 넣으면 포인트도 바로 열린다
     await phone.waitForSelector('#nasLock.show');
     await phone.fill('#nasLockPw', 'teach1');
     await phone.click('#nasLockOk');
+    await phone.waitForSelector('#screen-today.active');
+    await phone.click('#tab-points');
     await phone.waitForSelector('#screen-points.active');
+    assert.equal(await phone.isVisible('#nasLock.show'), false);
     await phone.waitForSelector('.pt-row');
     await shot(phone, '10-points-list');
 
@@ -286,6 +288,106 @@ async function pointsTest(browser) {
   }
 }
 
+// 선생님 폰 화면(3단계): 폰으로 열면 출결 확인부터, 학부모 연락처 전화·문자 버튼, 원장님이 연락처 입력
+async function teacherScreenTest(browser) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbcp-e2e-td-'));
+  const app = createApp({ dataDir, staticDir: ROOT });
+  const server = http.createServer(app.handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const errors = [];
+  try {
+    // 원장님 PC: 처음 설정 → 학생 등록(연락처 포함)
+    const pcCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const pc = await pcCtx.newPage();
+    pc.on('pageerror', (e) => errors.push(`pc: ${e.message}`));
+    pc.on('dialog', (d) => d.accept());
+    await pc.goto(base);
+    await pc.waitForSelector('#nasSetup');
+    await pc.fill('#nasSetT', 'teach1'); await pc.fill('#nasSetT2', 'teach1');
+    await pc.fill('#nasSetO', 'owner1'); await pc.fill('#nasSetO2', 'owner1');
+    await pc.click('#nasSetOk');
+    await pc.waitForSelector('#nasSetup', { state: 'detached' });
+    await pc.evaluate(() => goTab('students'));
+    await pc.waitForSelector('#screen-students.active');
+    await pc.click('.add-btn');
+    await pc.fill('#mNo', '01'); await pc.fill('#mName', '김민준');
+    await pc.fill('#mMom', '01012345678');
+    assert.equal(await pc.inputValue('#mMom'), '010-1234-5678', '입력하면서 하이픈');
+    assert.equal(await pc.isChecked('#mMomSms'), true, '엄마 문자 받기가 기본');
+    await pc.fill('#mDad', '0109876');
+    await pc.click('#addMov .mk');
+    await pc.waitForFunction(() => /아빠 연락처/.test(document.getElementById('toast').textContent));
+    await pc.fill('#mDad', '010-9876-5432');
+    await shot(pc, '20-add-contact');
+    await pc.click('#addMov .mk');
+    await pc.waitForFunction(async () => (await (await fetch('/api/state')).json()).students.length === 1);
+    await pc.click('.add-btn');
+    await pc.fill('#mNo', '02'); await pc.fill('#mName', '이서연');
+    await pc.click('#addMov .mk');
+    await pc.waitForFunction(async () => (await (await fetch('/api/state')).json()).students.length === 2);
+    // 수정 창에 연락처가 채워져 있다
+    await pc.click('.stu-row:has-text("김민준") .stu-edit');
+    assert.equal(await pc.inputValue('#eMom'), '010-1234-5678');
+    assert.equal(await pc.inputValue('#eDad'), '010-9876-5432');
+    assert.equal(await pc.isChecked('#eDadSms'), false);
+    await pc.check('#eDadSms');
+    await pc.click('#editMov .mk');
+    await pc.waitForFunction(async () => (await (await fetch('/api/state')).json()).students.find((x) => x.no === '01').dadSms === true);
+    // 등원 하나
+    await pc.evaluate(() => goTab('home'));
+    await pc.fill('#numInput', '01');
+    await pc.waitForSelector('#recordMov.show');
+
+    // 선생님 폰: 출결 확인 화면부터 (비밀번호 한 번)
+    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const phone = await phoneCtx.newPage();
+    phone.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    await phone.goto(base);
+    await phone.waitForSelector('#nasLock.show');
+    await phone.fill('#nasLockPw', 'teach1');
+    await phone.click('#nasLockOk');
+    await phone.waitForSelector('#screen-today.active');
+    assert.equal(await phone.isVisible('#tab-home'), false, '폰에서는 출결 데스크 메뉴를 숨긴다');
+    await phone.waitForSelector('.td-row');
+    assert.match(await phone.textContent('.td-row[data-sid]:has-text("김민준") .st'), /수업 중/);
+    assert.match(await phone.textContent('.td-row:has-text("이서연") .st'), /미등원/);
+    await shot(phone, '21-today-list');
+    await phone.click('.td-pill[data-f="none"]');
+    assert.equal(await phone.locator('.td-row').count(), 1);
+    await phone.click('.td-pill[data-f="all"]');
+    await phone.click('.td-row:has-text("김민준")');
+    await phone.waitForSelector('#tdMov.show .td-contact');
+    assert.equal(await phone.getAttribute('.td-contact:has-text("엄마") a[href^="tel:"]', 'href'), 'tel:01012345678');
+    assert.equal(await phone.getAttribute('.td-contact:has-text("아빠") a[href^="sms:"]', 'href'), 'sms:01098765432');
+    await shot(phone, '22-today-sheet');
+    // 포인트 버튼 → 포인트 창
+    await phone.click('#tdPoints');
+    await phone.waitForSelector('#screen-points.active');
+    await phone.waitForSelector('#ptMov.show .pt-head:has-text("김민준")');
+    // 다시 열어도 비밀번호를 묻지 않는다 (폰은 기억)
+    await phone.reload();
+    await phone.waitForSelector('#screen-today.active');
+    assert.equal(await phone.isVisible('#nasLock.show'), false);
+
+    // 원장님 설정 화면의 주소 QR
+    await pc.evaluate(() => { closeMov('recordMov'); goTab('settings'); });
+    await pc.waitForSelector('#nasQr svg', { timeout: 10000 }).catch(async () => {
+      // 원장님 접속이 풀렸으면 다시 넣는다
+      await pc.fill('#nasLockPw', 'owner1'); await pc.click('#nasLockOk'); await pc.waitForSelector('#nasQr svg');
+    });
+    assert.match(await pc.textContent('#nasAddr'), /127\.0\.0\.1/);
+
+    assert.deepEqual(errors, []);
+    console.log('✅ 선생님 폰 화면 시험 통과');
+    await pcCtx.close(); await phoneCtx.close();
+  } finally {
+    await new Promise((r) => server.close(r));
+    app.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+}
+
 async function desktopTest(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
@@ -321,6 +423,7 @@ async function desktopTest(browser) {
   try {
     await nasTest(browser);
     await pointsTest(browser);
+    await teacherScreenTest(browser);
     await desktopTest(browser);
   } finally {
     await browser.close();

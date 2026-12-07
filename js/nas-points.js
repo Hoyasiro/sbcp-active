@@ -458,7 +458,13 @@
     if(sheet.sid && $('ptMov').classList.contains('show') && sheet.tab !== 'log') renderSheet();
   }
 
-  window.NASPoints = { checkInText: checkInText };
+  window.NASPoints = {
+    checkInText: checkInText,
+    // 다른 화면(출결 확인)에서 학생 포인트 창을 바로 연다
+    open: function(sid){ goTab('points'); var t = setInterval(function(){
+      if(document.querySelector('#screen-points.active')){ clearInterval(t); openSheet(sid); }
+    }, 100); setTimeout(function(){ clearInterval(t); }, 30000); },
+  };
 
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
 })();

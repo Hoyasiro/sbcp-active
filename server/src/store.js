@@ -151,7 +151,14 @@ class Store {
         'INSERT INTO students(id, no, name, level) VALUES (?, ?, ?, ?) '
         + 'ON CONFLICT(id) DO UPDATE SET no = excluded.no, name = excluded.name, level = excluded.level',
       );
-      for (const s of clean) upsert.run(s.id, s.no, s.name, s.level);
+      for (const s of clean) {
+        upsert.run(s.id, s.no, s.name, s.level);
+        for (const col of ['momPhone', 'momSms', 'dadPhone', 'dadSms']) {
+          if (s[col] === undefined) continue;
+          const dbCol = col.replace(/[A-Z]/, (c) => `_${c.toLowerCase()}`);
+          this.db.prepare(`UPDATE students SET ${dbCol} = ? WHERE id = ?`).run(s[col], s.id);
+        }
+      }
       this.bump();
     });
   }
@@ -255,7 +262,17 @@ function validateStudents(list) {
     if (seenId.has(id)) throw new UserError('같은 학생이 두 번 들어 있습니다.');
     seenNo.add(no);
     seenId.add(id);
-    return { id, no, name: name.slice(0, 40), level: String((s && s.level) || '').trim().slice(0, 20) };
+    const out = { id, no, name: name.slice(0, 40), level: String((s && s.level) || '').trim().slice(0, 20) };
+    // 학부모 연락처는 원장님 화면에서만 함께 온다. 오지 않은 칸은 기존 값을 지킨다.
+    for (const who of ['mom', 'dad']) {
+      if (s && s[`${who}Phone`] !== undefined) {
+        const phone = String(s[`${who}Phone`] || '').replace(/[^\d]/g, '');
+        if (phone && !/^0\d{8,10}$/.test(phone)) throw new UserError(`${name} 학생의 ${who === 'mom' ? '엄마' : '아빠'} 연락처가 올바르지 않습니다.`);
+        out[`${who}Phone`] = phone;
+      }
+      if (s && s[`${who}Sms`] !== undefined) out[`${who}Sms`] = s[`${who}Sms`] ? 1 : 0;
+    }
+    return out;
   });
 }
 

@@ -782,6 +782,7 @@ function renderStudents(){
 
 function openAdd(){
   ['mNo','mName','mLevel'].forEach(function(i){document.getElementById(i).value='';});
+  if(window.NAS && NAS.studentForm) NAS.studentForm('add', null);   // NAS 버전: 학부모 연락처 칸
   document.getElementById('addMov').classList.add('show');
 }
 function closeMov(id){
@@ -797,7 +798,9 @@ function addStu(){
   var level=document.getElementById('mLevel').value.trim();
   if(!no||!name){showToast('등록번호, 이름은 필수입니다.');return;}
   if(DB.students.find(function(s){return s.no===no;})){showToast('이미 사용 중인 번호입니다.');return;}
-  DB.students.push({id:Date.now(),no:no,name:name,level:level});
+  var ns={id:Date.now(),no:no,name:name,level:level};
+  if(window.NAS && NAS.studentExtra && NAS.studentExtra('add', ns)===false) return;
+  DB.students.push(ns);
   save();closeMov('addMov');renderStudents();showToast('✅ '+name+' 학생이 등록되었습니다.');
 }
 function openEdit(id){
@@ -806,6 +809,7 @@ function openEdit(id){
   document.getElementById('eNo').value=s.no;
   document.getElementById('eName').value=s.name;
   document.getElementById('eLevel').value=s.level||'';
+  if(window.NAS && NAS.studentForm) NAS.studentForm('edit', s);
   document.getElementById('editMov').classList.add('show');
 }
 function saveEdit(){
@@ -816,6 +820,7 @@ function saveEdit(){
   if(!no||!name){showToast('등록번호, 이름은 필수입니다.');return;}
   if(DB.students.find(function(s){return s.no===no&&s.id!==id;})){showToast('이미 사용 중인 번호입니다.');return;}
   var s=DB.students.find(function(x){return x.id===id;});if(!s)return;
+  if(window.NAS && NAS.studentExtra && NAS.studentExtra('edit', s)===false) return;
   s.no=no;s.name=name;s.level=level;
   save();closeMov('editMov');renderStudents();showToast('✅ 정보가 수정되었습니다.');
 }

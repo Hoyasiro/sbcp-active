@@ -333,7 +333,8 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
     const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
     const tag = '<script src="js/main.js"></script>';
     if (!html.includes(tag)) throw new Error('index.html에서 main.js 스크립트를 찾지 못했습니다.');
-    return html.replace(tag, `<script src="js/nas.js"></script>\n<script src="js/nas-points.js"></script>\n${tag}`);
+    const extra = ['qrcode.js', 'nas.js', 'nas-points.js', 'nas-teacher.js'].map((f) => `<script src="js/${f}"></script>`).join('\n');
+    return html.replace(tag, `${extra}\n${tag}`);
   };
 
   function handleStatic(req, res, pathname) {
