@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>포인트 기준 제안서</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --ink:#1d2433; --sub:#5b6475; --line:#d8dde6; --soft:#f3f5f9; --blue:#2453a6; --plus:#1f7a4d; --minus:#b3372f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:#fff; }
+  body { font-family:"Noto Sans KR", sans-serif; color:var(--ink); font-size:8.7pt; line-height:1.42; }
+  .page { width:210mm; height:297mm; padding:11mm 14mm 9mm; display:flex; flex-direction:column; gap:2.6mm; }
+  header { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--ink); padding-bottom:3mm; }
+  h1 { font-size:16pt; margin:0 0 1mm; font-weight:900; letter-spacing:-0.3px; }
+  .meta { color:var(--sub); font-size:8.6pt; }
+  table.sign { border-collapse:collapse; font-size:8pt; text-align:center; }
+  table.sign th { background:var(--soft); font-weight:700; padding:1mm 0; width:17mm; border:1px solid #9aa3b2; }
+  table.sign td { height:11mm; border:1px solid #9aa3b2; }
+  table.sign .side { width:6mm; writing-mode:vertical-rl; background:var(--soft); font-weight:700; letter-spacing:2px; }
+  h2 { font-size:10pt; margin:0 0 1mm; font-weight:900; color:var(--blue); display:flex; align-items:center; gap:2mm; }
+  h2 .n { background:var(--blue); color:#fff; border-radius:3px; width:5mm; height:5mm; display:inline-flex; align-items:center; justify-content:center; font-size:8.5pt; }
+  .summary { background:var(--soft); border-left:4px solid var(--blue); padding:2mm 4mm; border-radius:0 4px 4px 0; }
+  .summary ul { margin:0; padding-left:4.5mm; }
+  .summary li { margin:0; }
+  b.key { color:var(--blue); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:4mm; }
+  table.t { width:100%; border-collapse:collapse; font-size:8.5pt; }
+  table.t th, table.t td { border-bottom:1px solid var(--line); padding:0.55mm 2mm; text-align:left; }
+  table.t th { background:var(--soft); font-weight:700; color:var(--sub); font-size:8pt; border-top:1px solid var(--line); }
+  table.t td.pt { text-align:right; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .plus { color:var(--plus); } .minus { color:var(--minus); }
+  .note { color:var(--sub); font-size:8pt; margin-top:1mm; }
+  .formula { border:1px solid var(--line); border-radius:4px; padding:1.8mm 3.5mm; }
+  .formula .f { font-weight:700; background:var(--soft); padding:1.2mm 2.5mm; border-radius:3px; display:inline-block; margin:0.6mm 0 1mm; }
+  .formula ul { margin:0; padding-left:4.5mm; }
+  .ex { display:grid; grid-template-columns:repeat(3,1fr); gap:2mm; margin-top:1.5mm; }
+  .ex div { background:var(--soft); border-radius:3px; padding:1mm 2mm; font-size:8pt; }
+  .ex b:first-child { margin-right:1.5mm; }
+  .decide { border:1.5px solid var(--ink); border-radius:4px; padding:2mm 4mm; }
+  .decide table { width:100%; border-collapse:collapse; }
+  .decide td { padding:0.5mm 0; vertical-align:top; }
+  .box { display:inline-block; width:3.3mm; height:3.3mm; border:1.2px solid var(--ink); vertical-align:-0.5mm; margin-right:1.2mm; }
+  .opt { white-space:nowrap; margin-right:4mm; }
+  footer { margin-top:auto; color:var(--sub); font-size:7.6pt; display:flex; justify-content:space-between; border-top:1px solid var(--line); padding-top:1.5mm; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div>
+    <h1>포인트 점수·매점 가격 기준 제안</h1>
+    <div class="meta">삼복출프 NAS 버전 포인트 기능 &nbsp;·&nbsp; 작성일 2026. 12. 7. &nbsp;·&nbsp; 작성 ____________</div>
+  </div>
+  <table class="sign">
+    <tr><td class="side" rowspan="2">결재</td><th>작성</th><th>검토</th><th>원장</th></tr>
+    <tr><td></td><td></td><td></td></tr>
+  </table>
+</header>
+
+<section class="summary">
+  <h2><span class="n">1</span>제안 요약</h2>
+  <ul>
+    <li><b class="key">기준: 과자 1봉지 = 100포인트, 출석 1회 = +10포인트</b></li>
+    <li><b class="key">성실한 학생이 하루에 과자 1봉지(약 100포인트)</b>를 모을 수 있도록 칭찬 점수를 맞췄습니다.</li>
+    <li>큰 상품은 <b>1포인트 ≈ 1원</b>(치킨 20,000원 = 20,000포인트)으로 매기고, 간식은 더 싸게 매겨 자주 바꿀 수 있게 합니다.</li>
+    <li>출석이 늘어난 학생에게는 프로그램이 <b>출석 향상 보너스</b>를 자동으로 줍니다. 선생님이 학생별로 따로 입력할 것은 없습니다.</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="n">2</span>상점·벌점 기준 (선생님이 버튼으로 줌)</h2>
+  <div class="grid2">
+    <table class="t">
+      <tr><th>상점</th><th style="text-align:right">포인트</th></tr>
+      <tr><td>출석 (등원 체크 시 자동, 하루 1회)</td><td class="pt plus">+10</td></tr>
+      <tr><td>수업 태도 우수</td><td class="pt plus">+20</td></tr>
+      <tr><td>과제 완료</td><td class="pt plus">+30</td></tr>
+      <tr><td>단어시험 통과</td><td class="pt plus">+30</td></tr>
+      <tr><td>단어시험 만점</td><td class="pt plus">+50</td></tr>
+      <tr><td>시험 성적 향상</td><td class="pt plus">+300</td></tr>
+      <tr><td>내신 목표 달성</td><td class="pt plus">+1,000</td></tr>
+    </table>
+    <div>
+      <table class="t">
+        <tr><th>벌점</th><th style="text-align:right">포인트</th></tr>
+        <tr><td>지각</td><td class="pt minus">−10</td></tr>
+        <tr><td>숙제 미제출</td><td class="pt minus">−30</td></tr>
+        <tr><td>수업 방해</td><td class="pt minus">−50</td></tr>
+        <tr><td>수업 중 휴대폰 사용</td><td class="pt minus">−50</td></tr>
+        <tr><td>무단 결석</td><td class="pt minus">−100</td></tr>
+      </table>
+      <div class="note">성실한 하루 예: 출석 10 + 과제 30 + 단어 통과 30 + 태도 20 = <b>90포인트</b><br>벌점은 짝이 되는 상점과 크기를 맞췄습니다. 벌점이 쌓이면 잔액이 마이너스가 될 수 있습니다.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">3</span>매점 가격</h2>
+  <div class="grid2">
+    <table class="t">
+      <tr><th>물건</th><th style="text-align:right">포인트</th><th>모으는 기간</th></tr>
+      <tr><td>과자 1봉지</td><td class="pt">100</td><td>하루</td></tr>
+      <tr><td>음료수 · 아이스크림</td><td class="pt">200</td><td>이틀</td></tr>
+      <tr><td>컵라면</td><td class="pt">300</td><td>사흘</td></tr>
+      <tr><td>볼펜 · 형광펜</td><td class="pt">300</td><td>사흘</td></tr>
+    </table>
+    <table class="t">
+      <tr><th>물건</th><th style="text-align:right">포인트</th><th>모으는 기간</th></tr>
+      <tr><td>노트</td><td class="pt">500</td><td>한 주</td></tr>
+      <tr><td>편의점 상품권 5천원</td><td class="pt">5,000</td><td>두 달</td></tr>
+      <tr><td>문화상품권 1만원</td><td class="pt">10,000</td><td>넉 달</td></tr>
+      <tr><td>치킨 한 마리</td><td class="pt">20,000</td><td>여덟 달</td></tr>
+    </table>
+  </div>
+  <div class="note">모으는 기간은 하루 100포인트를 모두 모은다고 가정한 값입니다. 중간 가격대 상품이 있어야 학생들이 "과자를 참고 모을지" 고민하게 됩니다.</div>
+</section>
+
+<section>
+  <h2><span class="n">4</span>출석 향상 보너스 (자동, 매주 월요일)</h2>
+  <div class="formula">
+    지난주 출석률을 <b>그 전 2주</b>의 출석률과 비교해, 늘어난 비율(%)만큼 포인트를 줍니다.
+    <div class="f">향상률(%) = (지난주 출석률 − 그 전 2주 출석률) ÷ 그 전 2주 출석률 × 100 &nbsp;→&nbsp; 보너스 = 향상률만큼 (최대 +100)</div>
+    <ul>
+      <li>출석률 = 출석한 날 ÷ 운영일. 휴원일이 낀 주도 공평하게 비교됩니다.</li>
+      <li>출석이 줄지 않고 유지되면 <b>유지 보너스 +20</b>. 이미 매일 오는 학생도 받을 수 있습니다.</li>
+      <li>그 전 2주에 출석이 0일인 학생(신규·복귀)은 그 주에 계산하지 않습니다.</li>
+      <li>정해진 계산식이라 같은 상황이면 늘 같은 점수가 나오고, 학부모님께 근거를 설명할 수 있습니다.</li>
+    </ul>
+    <div class="ex">
+      <div><b>주 2회 → 3회</b>+50 + 유지 20 = <b class="plus">+70</b></div>
+      <div><b>매일 출석 유지</b>유지 <b class="plus">+20</b></div>
+      <div><b>주 3회 → 2회</b>보너스 없음</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">5</span>하루 한도와 예상 비용</h2>
+  <ul style="margin:0;padding-left:4.5mm">
+    <li><b>하루 한도</b>: 학생 1명이 하루에 받는 상점은 <b>300포인트까지</b>로 제안합니다. 실수나 장난을 막기 위한 것입니다. 시험 성적 향상, 내신 목표 달성, 자동 상점은 한도에 넣지 않습니다.<br>
+      <span class="note">(대안: 선생님 1명이 하루에 주는 상점을 2,000포인트까지로 제한. 앞서 이야기한 500은 이 기준에서는 너무 낮습니다.)</span></li>
+    <li><b>예상 비용</b>: 하루 최대 <b>학생 수만큼 과자</b>가 나갑니다(예: 20명이면 하루 20봉지). 실제로는 결석, 벌점, 큰 상품을 위한 저축 때문에 이보다 적습니다. 큰 상품은 포인트와 원화 가격이 같아 부담이 커지지 않습니다.</li>
+  </ul>
+</section>
+
+<section class="decide">
+  <h2 style="color:var(--ink)"><span class="n" style="background:var(--ink)">6</span>결정 요청</h2>
+  <table>
+    <tr><td style="width:34%">① 상점·벌점 점수 (2절)</td><td><span class="opt"><span class="box"></span>승인</span><span class="opt"><span class="box"></span>수정 후 승인</span></td></tr>
+    <tr><td>② 매점 가격 (3절)</td><td><span class="opt"><span class="box"></span>승인</span><span class="opt"><span class="box"></span>수정 후 승인</span></td></tr>
+    <tr><td>③ 출석 향상 보너스 (4절)</td><td><span class="opt"><span class="box"></span>승인</span><span class="opt"><span class="box"></span>수정 후 승인</span><span class="opt"><span class="box"></span>보류</span></td></tr>
+    <tr><td>④ 하루 한도 (5절)</td><td><span class="opt"><span class="box"></span>학생 1명당 300</span><span class="opt"><span class="box"></span>선생님 1명당 2,000</span><span class="opt"><span class="box"></span>기타 ______</span></td></tr>
+  </table>
+</section>
+
+<footer><span>세부 운영 규칙(잔액, 취소, 권한, 학부모 문자)은 docs/포인트정책.md 참고</span><span>삼복출프</span></footer>
+</div>
+</body>
+</html>
