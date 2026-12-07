@@ -11,6 +11,7 @@ const { Store, UserError } = require('./store');
 const { Auth, AuthError } = require('./auth');
 const { Backups } = require('./backup');
 const { Points } = require('./points');
+const { Sms } = require('./sms');
 
 const SERVER_VERSION = 'NAS 0.1';
 const UNDO_MS = 10 * 1000;            // 학생 본인 취소(화면은 6초) + 여유
@@ -43,11 +44,13 @@ function localDate(d) { return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(
 function localTime(d) { return `${p2(d.getHours())}:${p2(d.getMinutes())}`; }
 function stamp(d) { return `${localDate(d).replace(/-/g, '')}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`; }
 
-function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, backupKeepDays = 30 }) {
+function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, backupKeepDays = 30, smsFetch }) {
   const { db } = open(dataDir);
   const store = new Store(db);
   const points = new Points(db, store);
   store.points = points;
+  const sms = new Sms(db, store, points, { now: () => now().getTime(), fetchImpl: smsFetch || fetch });
+  store.sms = sms;
   const auth = new Auth(db, { ...authOpts, now: () => now().getTime() });
   const backups = new Backups(db, dataDir, { keepDays: backupKeepDays, now });
   const undo = new Map();   // 토큰 → { date, sid, prev, expires }
@@ -206,6 +209,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       const r = store.attend(b.no, date, time);
       if (r.kind === 'in') points.onCheckIn(r.student.id, date, time);
       if (r.kind === 'in' || r.kind === 'out') r.points = points.checkInSummary(r.student.id, date);
+      if (r.kind === 'in' || r.kind === 'out') sms.onAttend(r.kind, r.student.id, date, time);   // 약 10초 뒤 확정
       if (r.kind === 'in' || r.kind === 'out') {
         cleanUndo();
         const token = crypto.randomBytes(16).toString('hex');
@@ -224,6 +228,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       undo.delete(b.token);
       store.restoreAttendance(u.date, u.sid, u.prev);
       if (!u.prev) points.onAttendRemoved(u.sid, u.date, localTime(now()));
+      sms.cancelHold(u.sid, u.date, [u.prev ? 'out' : 'in']);   // 취소되면 문자는 나가지 않는다
       return { ok: true };
     },
 
@@ -236,6 +241,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       const ok = store.deleteAttendance(date, Number(b.sid), field);
       if (!ok) throw new UserError('지울 기록이 없습니다.');
       if (field === 'all') points.onAttendRemoved(Number(b.sid), date, localTime(now()));
+      sms.cancelHold(Number(b.sid), date, field === 'all' ? ['in', 'out'] : ['out']);
       return { ok: true };
     } },
 
@@ -276,6 +282,24 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
       return { ok: true, config: points.config() };
     } },
 
+    // ----- 자동 문자 (설계서 5절) -----
+    'GET /api/sms': { need: 'owner', fn: () => sms.summary() },
+
+    'PUT /api/sms/config': { need: 'owner', fn: async (req) => ({ ok: true, config: sms.setConfig(await readJson(req)) }) },
+
+    'POST /api/sms/check': { need: 'owner', fn: () => sms.check() },
+
+    'POST /api/sms/discover': { need: 'owner', fn: () => sms.discover() },
+
+    'POST /api/sms/test': { need: 'owner', fn: async (req) => {
+      const b = await readJson(req);
+      sms.enqueueTest(b.phone);
+      sms.tick().catch((e) => console.error(e));
+      return { ok: true };
+    } },
+
+    'POST /api/sms/retry': { need: 'owner', fn: () => ({ ok: true, count: sms.retryFailed() }) },
+
     'GET /api/backup': { need: 'owner', fn: () => {
       const d = now();
       return store.exportBackup(SERVER_VERSION, `${localDate(d)} ${localTime(d)}`);
@@ -291,6 +315,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
   };
 
   async function handleApi(req, res, pathname) {
+    sms.noteClient(req.socket.remoteAddress);   // 폰 찾기에 쓸 와이파이 대역
     const ctx = roleOf(req);
     if (req.method !== 'GET' && req.headers['x-sbcp'] !== '1') {
       return send(res, 403, { error: '허용되지 않은 요청입니다.' });
@@ -333,7 +358,7 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
     const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
     const tag = '<script src="js/main.js"></script>';
     if (!html.includes(tag)) throw new Error('index.html에서 main.js 스크립트를 찾지 못했습니다.');
-    const extra = ['qrcode.js', 'nas.js', 'nas-points.js', 'nas-teacher.js'].map((f) => `<script src="js/${f}"></script>`).join('\n');
+    const extra = ['qrcode.js', 'nas.js', 'nas-points.js', 'nas-teacher.js', 'nas-sms.js'].map((f) => `<script src="js/${f}"></script>`).join('\n');
     return html.replace(tag, `${extra}\n${tag}`);
   };
 
@@ -376,7 +401,9 @@ function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, 
     try { auth.sweep(); } catch (e) { console.error(e); }
   }
 
-  return { handler, store, auth, backups, points, db, dailyBackup, close: () => db.close() };
+  function smsTick() { return sms.tick().catch((e) => console.error('문자 처리 실패:', e)); }
+
+  return { handler, store, auth, backups, points, sms, db, dailyBackup, smsTick, close: () => db.close() };
 }
 
 module.exports = { createApp, SERVER_VERSION };

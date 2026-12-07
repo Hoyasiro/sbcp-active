@@ -285,7 +285,7 @@ test('화면 파일: index.html에 nas.js를 끼워 내주고, 다른 폴더는 
     const d = device(s.base);
     const html = await d.call('GET', '/');
     assert.equal(html.status, 200);
-    assert.match(html.text, /<script src="js\/nas\.js"><\/script>\s*<script src="js\/nas-points\.js"><\/script>\s*<script src="js\/nas-teacher\.js"><\/script>\s*<script src="js\/main\.js"><\/script>/);
+    assert.match(html.text, /<script src="js\/nas\.js"><\/script>\s*<script src="js\/nas-points\.js"><\/script>\s*<script src="js\/nas-teacher\.js"><\/script>\s*<script src="js\/nas-sms\.js"><\/script>\s*<script src="js\/main\.js"><\/script>/);
     assert.equal((await d.call('GET', '/js/main.js')).status, 200);
     assert.equal((await d.call('GET', '/docs/인수인계서.md')).status, 404);
     assert.equal((await d.call('GET', '/server/src/app.js')).status, 404);

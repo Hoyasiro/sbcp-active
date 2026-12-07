@@ -18,6 +18,7 @@ const staticDir = path.resolve(process.env.STATIC_DIR || path.join(__dirname, '.
 const app = createApp({ dataDir, staticDir });
 app.dailyBackup();
 setInterval(app.dailyBackup, 60 * 60 * 1000).unref();
+setInterval(app.smsTick, 2000).unref();   // 문자 대기열: 확정·발송·전달 확인
 
 const server = http.createServer(app.handler);
 server.listen(port, () => {

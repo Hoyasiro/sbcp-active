@@ -142,6 +142,7 @@ class Store {
         if (!keep.has(old.id)) {
           this.db.prepare('DELETE FROM attendance WHERE student_id = ?').run(old.id);
           this.db.prepare('DELETE FROM point_records WHERE student_id = ?').run(old.id);   // 설계서 9-2: 포인트 기록도 함께
+          if (this.sms) this.sms.deleteForStudents([old.id]);                             // 학부모 번호가 남지 않게
           this.db.prepare('DELETE FROM students WHERE id = ?').run(old.id);
         }
       }
@@ -213,6 +214,7 @@ class Store {
       this.q.kvSet.run('weekly', JSON.stringify(isObj(obj.weekly) ? obj.weekly : {}));
       this.q.kvSet.run('lucky', JSON.stringify(isObj(obj.lucky) ? obj.lucky : {}));
       if (this.points) this.points.importAll(obj.points, ids);
+      if (this.sms) this.db.exec('DELETE FROM sms_queue');   // 다른 학생 명단의 문자 대기열은 버린다
       this.bump();
     });
     return { students: students.length, attendanceDays: new Set(rows.map((r) => r[0])).size };

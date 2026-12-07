@@ -347,7 +347,12 @@ async function teacherScreenTest(browser) {
     await phone.waitForSelector('#nasLock.show');
     await phone.fill('#nasLockPw', 'teach1');
     await phone.click('#nasLockOk');
-    await phone.waitForSelector('#screen-today.active');
+    await phone.waitForSelector('#screen-today.active', { timeout: 8000 }).catch(async (e) => {
+      console.log('DEBUG', errors, await phone.evaluate(() => ({ screen: document.querySelector('.screen.active').id,
+        lock: document.getElementById('nasLock').className, err: document.getElementById('nasLockErr').textContent,
+        title: document.getElementById('nasLockTitle').textContent, status: NAS.status() })));
+      throw e;
+    });
     assert.equal(await phone.isVisible('#tab-home'), false, '폰에서는 출결 데스크 메뉴를 숨긴다');
     await phone.waitForSelector('.td-row');
     assert.match(await phone.textContent('.td-row[data-sid]:has-text("김민준") .st'), /수업 중/);
@@ -388,6 +393,85 @@ async function teacherScreenTest(browser) {
   }
 }
 
+// 자동 문자 설정 화면(5단계): 흉내 낸 원장님 폰 앱과 연결 → 시험 발송 → 등원 문자
+async function smsUiTest(browser) {
+  const msgs = [];
+  const phoneSrv = http.createServer((req, res) => {
+    const send = (c, b) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)); };
+    if (req.url === '/health') return send(200, { status: 'pass', version: '1.79.4' });
+    if (req.headers.authorization !== `Basic ${Buffer.from('sms:pw1234').toString('base64')}`) return send(401, {});
+    if (req.method === 'GET') return send(200, req.url.includes('?') ? [] : { id: 'x', state: 'Delivered', recipients: [] });
+    let body = ''; req.on('data', (c) => { body += c; });
+    req.on('end', () => { msgs.push(JSON.parse(body)); send(202, { id: `m${msgs.length}`, state: 'Pending', recipients: [] }); });
+  });
+  await new Promise((r) => phoneSrv.listen(0, '127.0.0.1', r));
+  const phonePort = phoneSrv.address().port;
+
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbcp-e2e-sms-'));
+  const app = createApp({ dataDir, staticDir: ROOT });
+  const tick = setInterval(app.smsTick, 500);
+  const server = http.createServer(app.handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const errors = [];
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const pc = await ctx.newPage();
+    pc.on('pageerror', (e) => errors.push(e.message));
+    pc.on('dialog', (d) => d.accept());
+    await pc.goto(base);
+    await pc.waitForSelector('#nasSetup');
+    await pc.fill('#nasSetT', 'teach1'); await pc.fill('#nasSetT2', 'teach1');
+    await pc.fill('#nasSetO', 'owner1'); await pc.fill('#nasSetO2', 'owner1');
+    await pc.click('#nasSetOk');
+    await pc.waitForSelector('#nasSetup', { state: 'detached' });
+    await pc.evaluate(() => fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SBCP': '1' },
+      body: JSON.stringify({ backup: { students: [{ id: 1, no: '01', name: '김민준' }], attendance: {}, settings: { academyName: '삼성영어 셀레나' } } }) }));
+    await pc.evaluate(() => fetch('/api/collections/students', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-SBCP': '1' },
+      body: JSON.stringify({ data: [{ id: 1, no: '01', name: '김민준', level: '', momPhone: '01012345678', momSms: true }] }) }));
+    await pc.reload();
+    await pc.waitForFunction(() => window.NAS && NAS.isLoaded());
+    await pc.evaluate(() => goTab('settings'));
+    await pc.waitForSelector('#nasSms');
+    await pc.check('#smsOn');
+    await pc.fill('#smsAddr', `127.0.0.1:${phonePort}`);
+    await pc.fill('#smsUser', 'sms');
+    await pc.fill('#smsPass', 'wrong');
+    await pc.click('#smsCheck');
+    await pc.waitForFunction(() => /아이디·비밀번호/.test(document.getElementById('toast').textContent));
+    await pc.fill('#smsPass', 'pw1234');
+    await pc.click('#smsCheck');
+    await pc.waitForFunction(() => /연결됐습니다/.test(document.getElementById('toast').textContent));
+    await pc.fill('#smsTestNo', '01011112222');
+    await pc.click('#smsTest');
+    await pc.waitForFunction(() => /보냄|전달됨/.test(document.getElementById('smsList').textContent), null, { timeout: 15000 });
+    assert.deepEqual(msgs[0].phoneNumbers, ['+821011112222']);
+    // 등원 → 약 12초 뒤 엄마에게
+    await pc.evaluate(() => goTab('home'));
+    await pc.fill('#numInput', '01');
+    await pc.waitForSelector('#recordMov.show');
+    const t0 = Date.now();
+    while (msgs.length < 2 && Date.now() - t0 < 25000) await new Promise((r) => setTimeout(r, 300));
+    assert.equal(msgs.length, 2);
+    assert.ok(Date.now() - t0 > 9000, '취소 시간 동안은 보내지 않는다');
+    assert.match(msgs[1].textMessage.text, /김민준 학생이 .*등원했습니다\.\n포인트 10점 \(출석 \+10\)/);
+    await pc.evaluate(() => { closeMov('recordMov'); goTab('settings'); });
+    await pc.waitForSelector('#nasLock.show, #smsList', { timeout: 10000 });
+    if (await pc.isVisible('#nasLock.show')) { await pc.fill('#nasLockPw', 'owner1'); await pc.click('#nasLockOk'); }
+    await pc.waitForFunction(() => /김민준 등원/.test(document.getElementById('smsList').textContent));
+    await shot(pc, '30-sms-settings');
+    assert.deepEqual(errors, []);
+    console.log('✅ 자동 문자 화면 시험 통과');
+    await ctx.close();
+  } finally {
+    clearInterval(tick);
+    await new Promise((r) => server.close(r));
+    phoneSrv.close();
+    app.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+}
+
 async function desktopTest(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
@@ -421,10 +505,11 @@ async function desktopTest(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    await nasTest(browser);
-    await pointsTest(browser);
-    await teacherScreenTest(browser);
-    await desktopTest(browser);
+    // ONLY=teacherScreenTest 처럼 하나만 돌릴 수 있다 (반복 확인용)
+    const all = { nasTest, pointsTest, teacherScreenTest, smsUiTest, desktopTest };
+    for (const [name, fn] of Object.entries(all)) {
+      if (!process.env.ONLY || process.env.ONLY === name) await fn(browser);
+    }
   } finally {
     await browser.close();
   }

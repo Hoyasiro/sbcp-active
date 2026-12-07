@@ -13,10 +13,12 @@ server/
 │   ├── store.js    출결 데이터 읽기·쓰기 (화면의 DB 모양 그대로)
 │   ├── auth.js     비밀번호 2종(scrypt 해시), 접속 유지, 틀린 횟수 제한
 │   ├── points.js   포인트 (설계서 9절): 기록·잔액·한도·매점·취소·자동 상점·주간 보너스
+│   ├── sms.js      자동 문자 (설계서 5절): 12초 확정, 대기열, 원장님 폰 앱으로 발송, 폰 찾기, 전달 확인
 │   └── backup.js   하루 한 번 자동 백업, 30일 보관
 └── test/
     ├── api.test.js    API 시험 (npm test)
     ├── points.test.js 포인트 규칙 시험 (npm test)
+    ├── sms.test.js    자동 문자 시험, 흉내 낸 발송 앱 사용 (npm test)
     └── ui.e2e.js   브라우저 화면 시험 (Playwright 필요, 직접 실행)
 ```
 
@@ -60,6 +62,15 @@ docker compose up -d --build                # http://NAS주소:8080, 데이터�
 | `POST /api/points/redeem` | 선생님 | `{studentId, itemId, teacher}`. 잔액 부족이면 거절 |
 | `POST /api/points/cancel` | 선생님 | `{id, teacher}`. 지난 날짜면 401 `need:'owner'` → 화면이 원장님 비밀번호를 받아 다시 보냄 |
 | `PUT /api/points/config` | 원장님 | 포인트 설정 저장 (항목 번호 유지) |
+| `GET /api/sms` | 원장님 | 문자 설정(비밀번호 제외)·대기·실패·최근 30건(번호 가림) |
+| `PUT /api/sms/config` | 원장님 | `{enabled, address, port, username, password}`. 비밀번호를 비우면 기존 값 유지 |
+| `POST /api/sms/check` · `/discover` · `/test` · `/retry` | 원장님 | 연결 확인 / 와이파이에서 폰 찾기 / 시험 발송 `{phone}` / 실패 다시 보내기 |
+
+**자동 문자 발송기 (원장님 폰의 SMS Gateway for Android, 로컬 서버 모드)**
+- `POST http://폰:8080/messages` 기본 인증, `{textMessage:{text}, phoneNumbers:['+8210…'], withDeliveryReport:true}` → 202 `{id}`. 404면 옛 주소 `/message`로 다시 보냄.
+- `GET /messages/{id}` → `state`: Pending / Processed / Sent / Delivered / Failed. `GET /health`(인증 없음) → `{status, version}`.
+- 명세: 앱 저장소의 `app/src/main/assets/api/swagger.json`. 웹훅은 정식판이 https만 허용해 쓰지 않는다.
+- 서버는 2초마다 `smsTick()`: 확정(12초 지난 hold → pending, 이때 본문 생성) → 발송 → 1분마다 전달 상태 확인.
 
 **포인트 자동 상점**
 - 등원(`POST /api/attend`)이 확정되면 출석 상점(하루 1회). 응답의 `points`에 현재 잔액과 오늘 자동 상점이 들어 있어 등원 화면에 보여 준다. 등원을 취소·삭제하면 출석 상점도 취소.
