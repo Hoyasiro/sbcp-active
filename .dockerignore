@@ -1,0 +1,11 @@
+.git
+data
+data-dev
+backups
+build
+release
+installer
+tools
+docs
+server/test
+*.md

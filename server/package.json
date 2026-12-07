@@ -1,0 +1,14 @@
+{
+  "name": "sbcp-nas-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "삼복출프 NAS 버전 서버",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
+}

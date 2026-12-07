@@ -21,3 +21,9 @@ Thumbs.db
 Claude_Project_Instrument.md
 # 설치 파일 빌드 중간 산출물
 build/
+
+# NAS 서버 개발용 데이터 (실제 학생 정보가 들어갈 수 있음)
+data-dev/
+*.db
+*.db-wal
+*.db-shm

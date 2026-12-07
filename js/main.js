@@ -5,16 +5,20 @@ var STORAGE_KEY = 'acad-atd-03_1.4';
 var DEF_SETTINGS = { academyName:'삼성영어 셀레나', phone:'' };
 var DB = {students:[], attendance:{}, stats:{}, holidays:[], settings: Object.assign({}, DEF_SETTINGS)};
 
-try { 
+// NAS 버전(js/nas.js가 있을 때)은 데이터를 NAS 서버에서 받는다. 아래 localStorage 읽기는 설치판 전용.
+if(!window.NAS) try { 
   // 기존 1.3 버전 키 호환 가능성 열어두기 (1.3 데이터가 있으면 가져옴)
   var _s=localStorage.getItem(STORAGE_KEY) || localStorage.getItem('acad-atd-03_1.3'); 
   if(_s) DB=Object.assign({students:[],attendance:{},stats:{},holidays:[],settings:Object.assign({},DEF_SETTINGS)}, JSON.parse(_s)); 
 } catch(e){}
 if(!DB.holidays) DB.holidays = [];   // 기존 저장 데이터에는 holidays가 없으므로 보정
 ensureWeekly();                        // 지난주 리포트 저장소도 같은 방식으로 보정
-function save(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); return true; }catch(e){ console.error('저장 실패:', e); return false; } }
+function save(){
+  if(window.NAS) return NAS.save();   // NAS 버전: 바뀐 부분만 서버로 보낸다
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); return true; }catch(e){ console.error('저장 실패:', e); return false; }
+}
 
-if(!DB.students.length){
+if(!window.NAS && !DB.students.length){
   DB.students=[
     {id:1,no:'01',name:'김민준',level:'Lv.5'},
     {id:2,no:'02',name:'이서연',level:'Lv.5'},
@@ -153,7 +157,8 @@ function medalEmoji(i){
 }
 
 // ===== 탭 이동 (사이드바) =====
-function goTab(n){
+function goTab(n, nasChecked){
+  if(window.NAS && !nasChecked && NAS.needRole(n)){ document.body.classList.remove('sidebar-open'); NAS.enterTab(n); return; }
   document.body.classList.remove('sidebar-open');   // 숨김 모드에서 펼친 메뉴는 고르는 즉시 닫는다
   document.querySelectorAll('.screen').forEach(function(s){s.classList.remove('active');});
   document.querySelectorAll('.side-item').forEach(function(t){t.classList.remove('active');});
@@ -161,6 +166,7 @@ function goTab(n){
   document.getElementById('tab-'+n).classList.add('active');
   
   if(n==='home'){
+    if(window.NAS) NAS.onHome();   // 출결 데스크는 출결 화면으로 돌아오면 잠근다
     renderRecent(); renderRank3Group(); renderBoard(); renderRoster(); renderLuckyBoard();
     setTimeout(function(){document.getElementById('numInput').focus();},100);
   }
@@ -183,6 +189,9 @@ function showResult(type, title, sub){
 }
 
 document.addEventListener('DOMContentLoaded', function(){
+  if(window.NAS) NAS.boot(appInit); else appInit();
+});
+function appInit(){
   // 저장된 요약(stats)이 이전 규칙(주말만 제외)으로 계산돼 있을 수 있으므로 시작 시 원본에서 다시 만든다
   recalcAllStats(); save();
 
@@ -215,9 +224,10 @@ document.addEventListener('DOMContentLoaded', function(){
       input.focus();
     }
   });
-});
+}
 
 function processAttend(no){
+  if(window.NAS) return processAttendNas(no);
   var input=document.getElementById('numInput');
   var padded=no.padStart(2,'0');
   var s=DB.students.find(function(x){return x.no===padded;});
@@ -233,40 +243,72 @@ function processAttend(no){
 
   var isOut = rec && rec.inTime && !rec.outTime;
   var time=nowT();
-  var type, title, sub;
-  var isNewBest = false;
-  var undoAction = null;
 
   if(!rec){
-    DB.attendance[td][s.id]={inTime:time, outTime:null};
-    var prevBest = ensureStat(s.id).longestStreak;
-    recalcStatsForStudent(s.id);
-    var st = DB.stats[s.id];
-    isNewBest = st.currentStreak > prevBest && st.currentStreak > 1;
-    type  = 'success'; title = s.name+' 등원 처리됨';
-    sub = '🔥 연속 '+st.currentStreak+'일 출석 중' + (isNewBest ? ' (신기록!)' : '');
-    undoAction = function(){ cancelAttend(s.id, 'all', true); };
+    applyAttend(s, 'in', td, {inTime:time, outTime:null}, function(){ cancelAttend(s.id, 'all', true); });
   } else if(isOut){
-    DB.attendance[td][s.id].outTime=time;
-    recalcStatsForStudent(s.id);
-    var stayMin = timeDiffMinutes(rec.inTime, time);
-    type  = 'checkout'; title = s.name+' 하원 처리됨'; sub = '오늘 학습 시간: '+stayMin+'분';
-    undoAction = function(){ cancelAttend(s.id, 'outTime', true); };
+    applyAttend(s, 'out', td, {inTime:rec.inTime, outTime:time}, function(){ cancelAttend(s.id, 'outTime', true); });
   } else {
     showResult('error', s.name+' 학생', '오늘 등/하원이 모두 완료되었습니다.');
     input.value=''; input.focus(); return;
+  }
+
+  input.value='';
+  setTimeout(function(){input.focus();},100);
+}
+
+// 등원(kind 'in') 또는 하원('out') 기록을 화면 데이터에 넣고, 결과·취소 안내·등원 팝업을 띄운다
+function applyAttend(s, kind, td, record, undoAction){
+  if(!DB.attendance[td]) DB.attendance[td]={};
+  var prevBest = ensureStat(s.id).longestStreak;
+  DB.attendance[td][s.id] = record;
+  recalcStatsForStudent(s.id);
+  var st = DB.stats[s.id];
+  var isNewBest = false, type, title, sub;
+  if(kind === 'in'){
+    isNewBest = st.currentStreak > prevBest && st.currentStreak > 1;
+    type  = 'success'; title = s.name+' 등원 처리됨';
+    sub = '🔥 연속 '+st.currentStreak+'일 출석 중' + (isNewBest ? ' (신기록!)' : '');
+  } else {
+    var stayMin = timeDiffMinutes(record.inTime, record.outTime);
+    type  = 'checkout'; title = s.name+' 하원 처리됨'; sub = '오늘 학습 시간: '+stayMin+'분';
   }
 
   save();
   showResult(type, title, sub);
   renderRecent();
   renderRank3Group();
-  showUndoToast(s.name+' 학생 '+(isOut?'하원':'등원')+' 완료', undoAction);
+  showUndoToast(s.name+' 학생 '+(kind==='out'?'하원':'등원')+' 완료', undoAction);
 
-  if(!isOut) openRecordPopup(s.id, isNewBest, luckyReveal(s.id));
+  if(kind === 'in') openRecordPopup(s.id, isNewBest, luckyReveal(s.id));
+}
 
+// NAS 버전: 등·하원은 서버가 NAS 시계로 기록하고, 결과를 받아 같은 화면 반응을 보여 준다
+function processAttendNas(no){
+  var input=document.getElementById('numInput');
+  var padded=no.padStart(2,'0');
   input.value='';
-  setTimeout(function(){input.focus();},100);
+  NAS.attend(padded).then(function(r){
+    if(r.kind === 'unknown'){
+      showResult('error','등록번호 '+padded+' 없음','등록되지 않은 번호입니다.');
+      return;
+    }
+    var s = DB.students.find(function(x){ return x.id === r.student.id; });
+    if(!s){ s = r.student; DB.students.push(s); }   // 다른 기기에서 방금 등록한 학생
+    if(r.kind === 'done'){
+      showResult('error', s.name+' 학생', '오늘 등/하원이 모두 완료되었습니다.');
+      return;
+    }
+    var field = r.kind === 'in' ? 'all' : 'outTime';
+    applyAttend(s, r.kind, r.date, r.record, function(){
+      NAS.undoAttend(r.undoToken).then(function(){ revertAttendLocal(s.id, field, r.date); })
+        .catch(function(e){ showToast('⚠️ ' + e.message); });
+    });
+  }).catch(function(e){
+    showResult('error', '연결 오류', e.message);
+  }).then(function(){
+    setTimeout(function(){ input.focus(); }, 100);
+  });
 }
 
 // ===== 빼빼로데이 (2026-11-11 하루만) =====
@@ -571,14 +613,28 @@ function openRecordPopup(sid, isNewBest, luckyWin){
 // ===== 출결 취소 =====
 function cancelAttend(sid, field, silent){
   if(!silent && !confirm('해당 기록을 취소하시겠습니까?')) return;
+  if(window.NAS){
+    // NAS 버전: 선생님 비밀번호가 필요하다 (없으면 nas.js가 물어본다)
+    var nd = NAS.today();
+    NAS.deleteAttend(nd, sid, field).then(function(){
+      revertAttendLocal(sid, field, nd);
+      hideUndoToast();
+      showToast('✅ 출결 기록이 정상적으로 취소되었습니다.');
+    }).catch(function(e){ showToast('⚠️ ' + e.message); });
+    return;
+  }
   var td=today();
+  if(!DB.attendance[td] || !DB.attendance[td][sid]) return;
+  revertAttendLocal(sid, field, td);
+  hideUndoToast();
+  if(!silent) showToast('✅ 출결 기록이 정상적으로 취소되었습니다.');
+}
+function revertAttendLocal(sid, field, td){
   if(!DB.attendance[td] || !DB.attendance[td][sid]) return;
   if(field==='all'){ delete DB.attendance[td][sid]; luckyUnreveal(sid); }
   else if(field==='outTime') DB.attendance[td][sid].outTime = null;
   recalcStatsForStudent(sid);
   save(); renderRecent(); renderRank3Group();
-  hideUndoToast();
-  if(!silent) showToast('✅ 출결 기록이 정상적으로 취소되었습니다.');
 }
 
 // ===== UI 렌더링 =====
@@ -887,6 +943,19 @@ function importBackup(event) {
       + '\n\n현재 데이터(학생 ' + DB.students.length + '명, 출결 ' + Object.keys(DB.attendance).length + '일)는 '
       + '이 파일의 내용으로 모두 바뀝니다. 진행하시겠습니까?';
     if(!confirm(summary)){ done(); return; }
+
+    if(window.NAS){
+      // NAS 버전: 서버가 덮어쓰기 직전 데이터를 backups 폴더에 남긴 뒤 바꾼다
+      NAS.importBackup(newDB).then(function(r){
+        done();
+        alert('✅ 데이터 복구가 완료되었습니다. (학생 ' + r.students + '명, 출결 ' + r.attendanceDays + '일)\n새로고침을 진행합니다.');
+        location.reload();
+      }).catch(function(err){
+        done();
+        alert('❌ 복구하지 못했습니다.\n\n' + err.message);
+      });
+      return;
+    }
 
     // 만일을 위해 덮어쓰기 직전 데이터를 따로 한 벌 남겨 둔다
     try { localStorage.setItem(STORAGE_KEY + '-before-restore', JSON.stringify(DB)); } catch(err){}
@@ -1870,6 +1939,7 @@ async function runWeeklyGeneration(){
 // 30초마다 확인. 지난 시각의 슬롯 중 아직 시도하지 않은 것을 하나씩 실행한다
 function autoTick(){
   if(_weeklyRunning) return;
+  if(window.NAS && !NAS.isLoaded()) return;   // 빈 데이터로 시도 기록을 덮어쓰지 않게
   var td = today();
   if(isWeekend(td)) return;                 // 주말에는 돌리지 않는다
 

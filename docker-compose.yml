@@ -1,0 +1,15 @@
+# NAS의 Docker 앱에서 "프로젝트(Compose)"로 만들 때 쓰는 설정
+#   - 접속 주소: http://NAS주소:8080
+#   - ./data 폴더에 DB(sbcp.db)와 자동 백업(backups/)이 쌓인다
+services:
+  sbcp:
+    build: .
+    image: sbcp-nas:latest
+    container_name: sbcp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Asia/Seoul
