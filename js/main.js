@@ -1521,7 +1521,11 @@ function buildReportData(st){
 
 var CLAUDE_URL       = 'https://api.anthropic.com/v1/messages';
 var CLAUDE_VERSION   = '2026-10-21';
-var CLAUDE_MODEL     = 'claude-haiku-5-5';   // 짧은 리포트 문장용. 더 높은 품질이 필요하면 'claude-opus-5-5'
+var CLAUDE_MODEL     = 'claude-haiku-5-5';   // 평소에 쓰는 모델 (짧은 리포트 문장용, 가장 저렴)
+// 백업 모델: Haiku가 거절(refusal)하거나 과부하(529)일 때만 한 번 더 부른다.
+// Haiku는 서버 측 자동 재시도(fallbacks)를 지원하지 않아 앱에서 직접 넘긴다.
+// 백업 모델 요청에는 서버 측 fallbacks를 켜서, 거기서도 거절되면 서버가 다른 모델로 다시 시도한다.
+var CLAUDE_BACKUP_MODEL = 'claude-sonnet-5-5';
 var CLAUDE_EFFORT    = 'low';          // 짧은 문장 작성이라 생각을 깊게 할 필요가 없다
 var CLAUDE_MAX_TOKENS = 4000;          // 생각 + 3~5문장에 넉넉한 값
 var CLAUDE_TIMEOUT   = 60000;
@@ -1586,29 +1590,43 @@ async function callReportApi(data, tone, keyOverride){
   if(!key) return { ok:false, error:'AI 키가 등록되지 않았습니다. 설정 → AI 연결에서 Claude API 키를 등록해 주세요.' };
   if(!data) return { ok:false, error:'출결 데이터가 없습니다.' };
 
+  var system = REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent;
+  var r = await requestClaude(key, CLAUDE_MODEL, system, data, false);
+  if(r.retryWithBackup){
+    console.warn('Claude 백업 모델로 재시도:', r.reason);
+    r = await requestClaude(key, CLAUDE_BACKUP_MODEL, system, data, true);
+  }
+  return r.result;
+}
+
+// 한 모델에 한 번 요청한다.
+// 반환: { result: {ok, text|error}, retryWithBackup: 백업 모델로 넘길지, reason }
+async function requestClaude(key, model, system, data, serverFallback){
+  var headers = {
+    'Content-Type': 'application/json',
+    'x-api-key': key,
+    'anthropic-version': CLAUDE_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+  var body = {
+    model: model,
+    max_tokens: CLAUDE_MAX_TOKENS,
+    output_config: { effort: CLAUDE_EFFORT },
+    system: system,
+    messages: [{ role: 'user', content: data }]
+  };
+  if(serverFallback){
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+    body.fallbacks = 'default';
+  }
+
   var ctrl = new AbortController();
   var timer = setTimeout(function(){ ctrl.abort(); }, CLAUDE_TIMEOUT);
   var res;
   try {
-    res = await fetch(CLAUDE_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': CLAUDE_VERSION,
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify({
-        model: CLAUDE_MODEL,
-        max_tokens: CLAUDE_MAX_TOKENS,
-        output_config: { effort: CLAUDE_EFFORT },
-        system: REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent,
-        messages: [{ role: 'user', content: data }]
-      }),
-      signal: ctrl.signal
-    });
+    res = await fetch(CLAUDE_URL, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal });
   } catch(e){
-    if(e && e.name === 'AbortError') return { ok:false, error:'응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.' };
+    if(e && e.name === 'AbortError') return { result: { ok:false, error:'응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.' } };
     throw e;
   } finally {
     clearTimeout(timer);
@@ -1616,25 +1634,27 @@ async function callReportApi(data, tone, keyOverride){
 
   // 외부 API의 원문 에러는 화면에 보이지 않는다 (키 일부가 섞여 나올 수 있음). 개발자용으로만 남긴다
   if(!res.ok){
-    console.error('Claude HTTP 오류:', res.status);
+    console.error('Claude HTTP 오류:', model, res.status);
     if(res.status === 401 || res.status === 403)
-      return { ok:false, error:'AI 키가 올바르지 않거나 사용할 수 없습니다. 설정 → AI 연결에서 키를 확인해 주세요.' };
+      return { result: { ok:false, error:'AI 키가 올바르지 않거나 사용할 수 없습니다. 설정 → AI 연결에서 키를 확인해 주세요.' } };
     if(res.status === 400)
-      return { ok:false, error:'AI 요청이 거절되었습니다. 키의 크레딧(잔액)이 남아 있는지 확인해 주세요.' };
+      return { result: { ok:false, error:'AI 요청이 거절되었습니다. 키의 크레딧(잔액)이 남아 있는지 확인해 주세요.' } };
     if(res.status === 429)
-      return { ok:false, rateLimited:true, error:'AI 사용량이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요.' };
-    return { ok:false, error:'AI 서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.' };
+      return { result: { ok:false, rateLimited:true, error:'AI 사용량이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요.' } };
+    return { result: { ok:false, error:'AI 서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.' },
+             retryWithBackup: res.status === 529, reason: 'HTTP ' + res.status };
   }
 
   var json = null;
   try { json = await res.json(); } catch(e){}
   if(json && json.stop_reason === 'refusal'){
-    console.error('Claude 거절:', json.stop_details && json.stop_details.category);
-    return { ok:false, error:'AI가 이 문장 작성을 거절했습니다. 다시 시도해 주세요.' };
+    console.error('Claude 거절:', model, json.stop_details && json.stop_details.category);
+    return { result: { ok:false, error:'AI가 이 문장 작성을 거절했습니다. 다시 시도해 주세요.' },
+             retryWithBackup: true, reason: 'refusal' };
   }
   var text = extractClaudeText(json);
-  if(!text) return { ok:false, error:'리포트를 생성하지 못했습니다.' };
-  return { ok:true, text:text };
+  if(!text) return { result: { ok:false, error:'리포트를 생성하지 못했습니다.' } };
+  return { result: { ok:true, text:text } };
 }
 
 // AI 결과를 화면에 표시
