@@ -1511,17 +1511,24 @@ function buildReportData(st){
   return lines.join('\n');
 }
 
-// ===== AI 호출 (Gemini 직접 호출) =====
-// 서버 없이 이 HTML 파일에서 바로 Gemini를 부른다. (로컬 PC 전용 운영)
-// Gemini는 로컬 파일(file://)에서 오는 요청도 허용한다.
+// ===== AI 호출 (Claude 직접 호출) =====
+// 서버 없이 이 HTML 파일에서 바로 Claude(Anthropic Messages API)를 부른다. (로컬 PC 전용 운영)
+// 브라우저 직접 호출은 'anthropic-dangerous-direct-browser-access' 헤더로 허용을 명시해야 한다.
+// (키가 이 PC 브라우저에 있다는 뜻일 뿐, 이 앱은 원장 PC 한 대 전용이라 의도된 구성이다)
 //
 // 키는 설정 화면에서 한 번 등록하며, 출결 DB와 분리된 저장소에 둔다.
 // → JSON 백업 파일에 키가 섞여 나가지 않는다.
 
-var GEMINI_URL     = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-var GEMINI_MODEL   = 'models/gemini-3-flash-preview';
-var GEMINI_TIMEOUT = 25000;
-var GEMINI_KEY_STORE = 'acad-gemini-key';
+var CLAUDE_URL       = 'https://api.anthropic.com/v1/messages';
+var CLAUDE_VERSION   = '2026-10-21';
+var CLAUDE_MODEL     = 'claude-opus-5-5';
+var CLAUDE_EFFORT    = 'low';          // 짧은 문장 작성이라 생각을 깊게 할 필요가 없다
+var CLAUDE_MAX_TOKENS = 4000;          // 생각 + 3~5문장에 넉넉한 값
+var CLAUDE_TIMEOUT   = 60000;
+var CLAUDE_KEY_STORE = 'acad-claude-key';
+
+// 예전 Gemini 키는 더 이상 쓰지 않으므로 PC에서 지운다
+try { localStorage.removeItem('acad-gemini-key'); } catch(e){}
 
 // 판정은 코드가 끝냈다. AI는 문장만 쓴다.
 var REPORT_PROMPTS = {
@@ -1559,16 +1566,15 @@ var REPORT_PROMPTS = {
   ].join('\n')
 };
 
-function getGeminiKey(){
-  try { return (localStorage.getItem(GEMINI_KEY_STORE) || '').trim(); } catch(e){ return ''; }
+function getClaudeKey(){
+  try { return (localStorage.getItem(CLAUDE_KEY_STORE) || '').trim(); } catch(e){ return ''; }
 }
 
-// steps 배열에서 model_output 타입의 텍스트만 뽑는다 (순서가 아니라 type으로 찾는다)
-function extractGeminiText(result){
+// content 배열에서 text 블록만 이어 붙인다 (생각 블록 등은 건너뛴다)
+function extractClaudeText(result){
   var text = '';
-  (result && result.steps || []).forEach(function(step){
-    if(step.type !== 'model_output') return;
-    (step.content || []).forEach(function(c){ if(c.type === 'text') text += c.text || ''; });
+  (result && result.content || []).forEach(function(block){
+    if(block.type === 'text') text += block.text || '';
   });
   return text.trim();
 }
@@ -1576,22 +1582,30 @@ function extractGeminiText(result){
 // 성공: {ok:true, text}  /  실패: {ok:false, error:'사용자용 문구'}
 // 인터넷 자체가 끊긴 경우에만 예외를 던진다 (호출하는 쪽에서 "연결 실패"로 처리)
 async function callReportApi(data, tone, keyOverride){
-  var key = keyOverride || getGeminiKey();
-  if(!key) return { ok:false, error:'AI 키가 등록되지 않았습니다. 설정 → AI 연결에서 Gemini API 키를 등록해 주세요.' };
+  var key = keyOverride || getClaudeKey();
+  if(!key) return { ok:false, error:'AI 키가 등록되지 않았습니다. 설정 → AI 연결에서 Claude API 키를 등록해 주세요.' };
   if(!data) return { ok:false, error:'출결 데이터가 없습니다.' };
 
   var ctrl = new AbortController();
-  var timer = setTimeout(function(){ ctrl.abort(); }, GEMINI_TIMEOUT);
+  var timer = setTimeout(function(){ ctrl.abort(); }, CLAUDE_TIMEOUT);
   var res;
   try {
-    res = await fetch(GEMINI_URL, {
+    res = await fetch(CLAUDE_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': CLAUDE_VERSION,
+        'anthropic-beta': 'server-side-fallback-2026-07-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
       body: JSON.stringify({
-        model: GEMINI_MODEL,
-        system_instruction: REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent,
-        input: data,
-        generation_config: { thinking_level: 'low' }
+        model: CLAUDE_MODEL,
+        max_tokens: CLAUDE_MAX_TOKENS,
+        output_config: { effort: CLAUDE_EFFORT },
+        fallbacks: 'default',          // 안전 필터가 거절하면 서버가 다른 모델로 다시 시도
+        system: REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent,
+        messages: [{ role: 'user', content: data }]
       }),
       signal: ctrl.signal
     });
@@ -1604,16 +1618,23 @@ async function callReportApi(data, tone, keyOverride){
 
   // 외부 API의 원문 에러는 화면에 보이지 않는다 (키 일부가 섞여 나올 수 있음). 개발자용으로만 남긴다
   if(!res.ok){
-    console.error('Gemini HTTP 오류:', res.status);
-    if(res.status === 400 || res.status === 401 || res.status === 403)
+    console.error('Claude HTTP 오류:', res.status);
+    if(res.status === 401 || res.status === 403)
       return { ok:false, error:'AI 키가 올바르지 않거나 사용할 수 없습니다. 설정 → AI 연결에서 키를 확인해 주세요.' };
+    if(res.status === 400)
+      return { ok:false, error:'AI 요청이 거절되었습니다. 키의 크레딧(잔액)이 남아 있는지 확인해 주세요.' };
     if(res.status === 429)
       return { ok:false, rateLimited:true, error:'AI 사용량이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요.' };
     return { ok:false, error:'AI 서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.' };
   }
 
-  var text = '';
-  try { text = extractGeminiText(await res.json()); } catch(e){}
+  var json = null;
+  try { json = await res.json(); } catch(e){}
+  if(json && json.stop_reason === 'refusal'){
+    console.error('Claude 거절:', json.stop_details && json.stop_details.category);
+    return { ok:false, error:'AI가 이 문장 작성을 거절했습니다. 다시 시도해 주세요.' };
+  }
+  var text = extractClaudeText(json);
   if(!text) return { ok:false, error:'리포트를 생성하지 못했습니다.' };
   return { ok:true, text:text };
 }
@@ -1834,7 +1855,7 @@ function autoTick(){
   var td = today();
   if(isWeekend(td)) return;                 // 주말에는 돌리지 않는다
 
-  if(!getGeminiKey()) return;               // 키 등록 전에는 시도하지 않는다 (등록 후 바로 돌 수 있게)
+  if(!getClaudeKey()) return;               // 키 등록 전에는 시도하지 않는다 (등록 후 바로 돌 수 있게)
 
   var w = ensureWeekly();
   var thisMon = weekStart();
@@ -1871,7 +1892,7 @@ function renderAutoStatus(){
 
   var stateText;
   if(!days.length)          stateText = '지난주는 전체 휴원이라 생성할 리포트가 없습니다.';
-  else if(!getGeminiKey())  stateText = '⚠️ AI 키가 등록되지 않아 자동 생성이 멈춰 있습니다. 설정 → AI 연결에서 등록해 주세요.';
+  else if(!getClaudeKey())  stateText = '⚠️ AI 키가 등록되지 않아 자동 생성이 멈춰 있습니다. 설정 → AI 연결에서 등록해 주세요.';
   else if(_weeklyRunning)   stateText = '생성 중... (' + made + '건 완료, ' + remain + '건 남음)';
   else if(remain === 0)     stateText = '대상 학생 리포트가 모두 준비되었습니다. (' + made + '건)';
   else                      stateText = made + '건 생성 · ' + remain + '건 미생성';
@@ -1883,7 +1904,7 @@ function renderAutoStatus(){
     +   '<div class="auto-slots">' + slotHtml + '</div>'
     + '</div>'
     + '<div class="auto-state">' + stateText + '</div>'
-    + ((remain > 0 && !_weeklyRunning && getGeminiKey())
+    + ((remain > 0 && !_weeklyRunning && getClaudeKey())
         ? '<button class="auto-now" id="autoNowBtn">미생성분 지금 생성</button>' : '');
 
   var btn = document.getElementById('autoNowBtn');
@@ -2154,40 +2175,41 @@ document.addEventListener('DOMContentLoaded', function(){
 });
 
 
-// ===== 설정: AI 연결 (Gemini API 키) =====
+// ===== 설정: AI 연결 (Claude API 키) =====
 function maskKey(k){ return k ? ('••••••••' + k.slice(-4)) : ''; }
 
 function renderKeyStatus(){
   var el = document.getElementById('keyStatus');
   if(!el) return;
-  var k = getGeminiKey();
+  var k = getClaudeKey();
   el.className = 'key-status ' + (k ? 'on' : 'off');
   el.textContent = k ? ('✅ 등록됨 (' + maskKey(k) + ')') : '⚠️ 등록된 키가 없습니다. AI 문장 없이 통계만 표시됩니다.';
 }
 
-function saveGeminiKey(){
+function saveClaudeKey(){
   var input = document.getElementById('keyInput');
   var k = (input.value || '').trim().replace(/^["']|["']$/g, '');
   if(!k){ showToast('키를 붙여 넣어 주세요.'); return; }
-  try { localStorage.setItem(GEMINI_KEY_STORE, k); } catch(e){ showToast('⚠️ 키를 저장하지 못했습니다.'); return; }
+  if(k.indexOf('sk-ant-') !== 0 && !confirm('Claude API 키는 보통 sk-ant- 로 시작합니다. 그래도 저장할까요?')) return;
+  try { localStorage.setItem(CLAUDE_KEY_STORE, k); } catch(e){ showToast('⚠️ 키를 저장하지 못했습니다.'); return; }
   input.value = '';
   renderKeyStatus(); renderAutoStatus();
   showToast('✅ AI 키가 저장되었습니다. [연결 테스트]로 확인해 보세요.');
   setTimeout(autoTick, 500);   // 오늘 자동 생성 시각이 지났다면 바로 시작
 }
 
-function deleteGeminiKey(){
-  if(!getGeminiKey()) return;
+function deleteClaudeKey(){
+  if(!getClaudeKey()) return;
   if(!confirm('등록된 AI 키를 삭제할까요?')) return;
-  try { localStorage.removeItem(GEMINI_KEY_STORE); } catch(e){}
+  try { localStorage.removeItem(CLAUDE_KEY_STORE); } catch(e){}
   renderKeyStatus(); renderAutoStatus();
   showToast('AI 키를 삭제했습니다.');
 }
 
-async function testGeminiKey(){
+async function testClaudeKey(){
   var btn = document.getElementById('keyTestBtn');
   var typed = (document.getElementById('keyInput').value || '').trim();
-  if(!typed && !getGeminiKey()){ showToast('먼저 키를 붙여 넣어 주세요.'); return; }
+  if(!typed && !getClaudeKey()){ showToast('먼저 키를 붙여 넣어 주세요.'); return; }
   btn.disabled = true; btn.textContent = '확인 중...';
   try {
     var r = await callReportApi('학생 이름: 테스트\n출석: 1일 / 1일 (100%)\n등급: 최고', 'student', typed || null);
@@ -2223,9 +2245,9 @@ function renderBackupInfo(){
 }
 
 document.addEventListener('DOMContentLoaded', function(){
-  var kSave = document.getElementById('keySaveBtn');   if(kSave) kSave.addEventListener('click', saveGeminiKey);
-  var kTest = document.getElementById('keyTestBtn');   if(kTest) kTest.addEventListener('click', testGeminiKey);
-  var kDel  = document.getElementById('keyDelBtn');    if(kDel)  kDel.addEventListener('click', deleteGeminiKey);
+  var kSave = document.getElementById('keySaveBtn');   if(kSave) kSave.addEventListener('click', saveClaudeKey);
+  var kTest = document.getElementById('keyTestBtn');   if(kTest) kTest.addEventListener('click', testClaudeKey);
+  var kDel  = document.getElementById('keyDelBtn');    if(kDel)  kDel.addEventListener('click', deleteClaudeKey);
   renderKeyStatus();
   renderBackupInfo();
 

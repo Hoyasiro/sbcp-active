@@ -50,7 +50,7 @@ VIAddVersionKey /LANG=1042 "LegalCopyright" "${PUBLISHER}"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
 !define MUI_FINISHPAGE_TITLE "설치가 끝났습니다"
-!define MUI_FINISHPAGE_TEXT "처음 한 번은 [설정 → AI 연결]에서 Gemini API 키를 등록해 주세요.$\r$\n\
+!define MUI_FINISHPAGE_TEXT "처음 한 번은 [설정 → AI 연결]에서 Claude API 키를 등록해 주세요.$\r$\n\
 (발급 방법은 사용설명서 2절)$\r$\n$\r$\n\
 학생 명단이 기본값(3명)으로 보이면 백업 파일로 복구하세요.$\r$\n\
 (사용설명서 5-2절)"
