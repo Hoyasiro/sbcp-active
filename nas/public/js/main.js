@@ -212,9 +212,9 @@ function showTab(n){   // 숨김 모드에서 펼친 메뉴는 고르는 즉시 
     setTimeout(function(){document.getElementById('numInput').focus();},100);
   }
   if(n==='students') renderStudents();
-  if(n==='settings'){ loadSettings(); renderKeyStatus(); renderUiSettings(); }
-  if(n==='data'){ renderReportHistory('dataHistoryList', 50); renderBackupInfo(); renderLuckyBoard(); }
-  if(n==='report'){ fillStudentSelect(); renderReportHistory('reportHistoryList', 5); renderAutoStatus(); }
+  if(n==='settings'){ loadSettings(); renderKeyStatus(); renderUiSettings(); renderEventConfig(); }
+  if(n==='data'){ renderReportHistory('dataHistoryList', 50); fetchReportHistory(); renderBackupInfo(); renderLuckyBoard(); }
+  if(n==='report'){ fillStudentSelect(); renderReportHistory('reportHistoryList', 5); fetchReportHistory(); renderAutoStatus(); }
 }
 
 // ===== 출결 입력 처리 =====
@@ -291,7 +291,7 @@ function processAttend(no){
       showResult('success', s.name+' 등원 처리됨', '🔥 연속 '+st.currentStreak+'일 출석 중' + (isNewBest ? ' (신기록!)' : ''));
       renderRecent(); renderRank3Group();
       showUndoToast(s.name+' 학생 등원 완료', undoAction);
-      openRecordPopup(s.id, isNewBest, null);
+      openRecordPopup(s.id, isNewBest, r.lucky || null);
       showRecordPoints(r.point);
     } else {
       var stayMin = timeDiffMinutes(r.record.inTime, r.record.outTime);
@@ -328,122 +328,59 @@ function undoAttend(token, sid, date, kind){
 var PEPERO_DAY = '2026-11-11';
 function isPeperoDay(){ return today() === PEPERO_DAY; }
 
-// ===== 11월 출결 이벤트 — CU 2천원권 5명 비공개 추첨 (2026-11-30 하루) =====
-// 흐름: 11/30 프로그램이 처음 켜질 때 자동으로 몰래 5명을 뽑아 둔다(누구도 결과를 볼 수 없음).
-//   → 당첨자가 그날 등원 체크를 하면 그때 처음 공개(화면 전체 팡파레 + 등원 팝업 안내)
-//   → 출결 데스크 위쪽 '오늘의 당첨자' 칸에 공개된 당첨자가 뜨고, 원장이 상품을 준 뒤 눌러 '수여 완료' 표시
-//   → 저녁에 '명단 인쇄'로 게시용 A4를 뽑아 다음 날 게시. 그날 등원하지 않은 당첨자는 무효(공개되지 않음)
-//   → 12/1부터는 이벤트 화면이 모두 사라진다(데이터 관리에 12/31까지 명단 재인쇄 버튼만 남음).
-// 추첨 대상: 11월에 1번 이상 등원한 학생 중 지정 제외 학생을 뺀 전원.
-// ※ 제외 학생은 원장 지시로 코드에 고정한다. 이 저장소는 공개이므로 이름 대신 해시(luckyHash)만 적는다.
-//    새 제외 학생 추가: 브라우저 콘솔에서 luckyHash('이름') 결과를 excludeHash에 넣는다.
-var LUCKY = { month:'2026-11', drawDate:'2026-11-30', reprintUntil:'2026-12-31', count:5, prize:'CU 2천원권',
-  excludeHash:['721ac308', '3a1e9e3c'] };   // 원장 지시 제외 2명 (2026-11-29)
+// ===== 출결 이벤트 (럭키 드로우) — 설계서 7절 =====
+// 진행 날짜·인원·상품·제외 학생은 원장님이 설정 → 이벤트 관리에서 정한다.
+// 추첨·공개는 NAS가 한다: 진행일 0시에 몰래 뽑아 두고, 당첨 학생이 그날 등원하면 그때 공개한다.
+// 이 화면은 공개된 당첨자만 받는다 (DB.lucky = 서버가 보낸 이벤트 상태).
+function luckyCfg(){ return (DB.lucky && typeof DB.lucky === 'object') ? DB.lucky : {}; }
+function luckyToday(){ return !!luckyCfg().today; }
+function luckyMonthLabel(){ return luckyCfg().label || ''; }
+function luckyRevealed(){ return luckyCfg().revealed || []; }
 
-function luckyState(){
-  if(!DB.lucky || typeof DB.lucky !== 'object') DB.lucky = {};
-  var st = DB.lucky[LUCKY.month];
-  if(!st || typeof st !== 'object') st = DB.lucky[LUCKY.month] = { winners:null, drawnAt:null };
-  return st;
-}
-// NAS 버전: 럭키 드로우는 '이벤트 관리' 화면(설계서 7절, 다음 단계)에서 다시 켠다. 그때까지 꺼 둔다.
-function luckyToday(){ return false; }
-function luckyMonthLabel(){ return Number(LUCKY.month.slice(5,7)) + '월'; }
-// 이름 → 짧은 해시 (FNV-1a 32bit). 앞뒤 공백은 무시
-function luckyHash(name){
-  var s = 'sbcp-lucky:' + String(name).trim(), x = 0x811c9dc5;
-  for(var i = 0; i < s.length; i++){ x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; }
-  return ('0000000' + x.toString(16)).slice(-8);
-}
-function luckyExcluded(s){ return LUCKY.excludeHash.indexOf(luckyHash(s.name)) >= 0; }
-function luckyAttended(s){ var st = DB.stats[s.id]; return !!(st && st.monthly && st.monthly[LUCKY.month] > 0); }
-function luckyEligible(){ return DB.students.filter(function(s){ return luckyAttended(s) && !luckyExcluded(s); }); }
-
-// 공정한 무작위: 브라우저 암호 난수로 섞는다 (Fisher–Yates)
-function randInt(n){
-  if(window.crypto && crypto.getRandomValues){
-    var buf = new Uint32Array(1), lim = Math.floor(4294967296 / n) * n;
-    do { crypto.getRandomValues(buf); } while(buf[0] >= lim);
-    return buf[0] % n;
-  }
-  return Math.floor(Math.random() * n);
-}
-function pickRandom(list, k){
-  var a = list.slice();
-  for(var i = a.length - 1; i > 0; i--){ var j = randInt(i + 1); var t = a[i]; a[i] = a[j]; a[j] = t; }
-  return a.slice(0, k);
-}
-
-// 11/30에 아직 안 뽑았으면 몰래 뽑는다. 시작할 때와 1분마다(밤새 켜 둔 경우) 부른다
-function luckyAutoDraw(){
-  if(!luckyToday()) return;
-  var st = luckyState();
-  if(st.winners) return;
-  var pool = luckyEligible();
-  if(!pool.length) return;
-  st.winners = pickRandom(pool, LUCKY.count).map(function(s){ return { id:s.id, revealedAt:null, given:false }; });
-  st.drawnAt = today() + ' ' + nowT();
-  st.poolSize = pool.length;
-}
-function luckyRevealed(){
-  var st = DB.lucky && DB.lucky[LUCKY.month];
-  return ((st && st.winners) || []).filter(function(w){ return w.revealedAt; })
-    .sort(function(a,b){ return a.revealedAt < b.revealedAt ? -1 : 1; });
-}
-// 등원 체크 때 부른다. 공개 안 된 당첨자면 지금 공개하고 그 기록을 돌려준다
-function luckyReveal(sid){
-  if(!luckyToday()) return null;
-  luckyAutoDraw();
-  var w = (luckyState().winners || []).find(function(x){ return x.id === sid; });
-  if(!w || w.revealedAt) return null;
-  var s = DB.students.find(function(x){ return x.id === sid; });
-  w.revealedAt = nowT(); w.no = s.no; w.name = s.name; w.given = false;   // 게시용 명단을 위해 공개 순간의 번호·이름을 남긴다
-  renderLuckyBoard();
-  return w;
-}
-// 잘못 입력한 등원을 취소하면 공개도 되돌린다 (다른 학생이 당첨자 번호를 잘못 누른 경우)
-function luckyUnreveal(sid){
-  if(!luckyToday()) return;
-  var w = (luckyState().winners || []).find(function(x){ return x.id === sid; });
-  if(!w || !w.revealedAt) return;
-  w.revealedAt = null; w.given = false; delete w.no; delete w.name;
-  renderLuckyBoard();
-}
-
-// 출결 데스크 위쪽 — 오늘의 당첨자 (11/30 하루만)
+// 출결 데스크 위쪽 — 오늘의 당첨자 (진행일 하루만)
 function renderLuckyBoard(){
   var box = document.getElementById('luckyBoard');
   if(box){
     box.hidden = !luckyToday();
     if(!box.hidden){
-      var total = (luckyState().winners || []).length || LUCKY.count, rev = luckyRevealed();
+      var total = luckyCfg().total || 0, rev = luckyRevealed();
       var html = rev.map(function(w){
-        var i = luckyState().winners.indexOf(w);
-        return '<button type="button" class="lb-chip' + (w.given ? ' given' : '') + '" onclick="toggleLuckyGiven(' + i + ')" title="' + (w.given ? '수여 완료 (누르면 취소)' : '상품을 준 뒤 누르세요') + '">'
+        return '<button type="button" class="lb-chip' + (w.given ? ' given' : '') + '" onclick="toggleLuckyGiven(' + Number(w.id) + ')" title="' + (w.given ? '수여 완료 (누르면 취소)' : '상품을 준 뒤 누르세요') + '">'
           + '<span class="lb-no">' + escHtml(w.no) + '</span>' + escHtml(w.name)
           + '<span class="lb-state">' + (w.given ? '✅ 수여' : '수여 전') + '</span></button>';
       }).join('');
       for(var k = rev.length; k < total; k++) html += '<span class="lb-chip hidden-slot">?</span>';
       document.getElementById('luckyBoardSlots').innerHTML = html;
       document.getElementById('luckyBoardCount').textContent = rev.length + ' / ' + total + '명 공개';
+      var t = document.getElementById('luckyBoardTitle');
+      if(t) t.textContent = '🎁 오늘의 ' + (luckyCfg().prize || '이벤트') + ' 당첨자';
     }
   }
   var sec = document.getElementById('luckyDataSection');
-  if(sec) sec.hidden = !(luckyRevealed().length && today() >= LUCKY.drawDate && today() <= LUCKY.reprintUntil);
+  if(sec){
+    sec.hidden = !luckyCfg().canPrint;
+    var st = document.getElementById('luckyDataTitle');
+    if(st) st.textContent = '🎁 ' + luckyMonthLabel() + ' 출결 이벤트 당첨자';
+    var sd = document.getElementById('luckyDataDesc');
+    if(sd && luckyCfg().date) sd.textContent = mmdd(luckyCfg().date) + ' 등원해서 공개된 당첨자 · 인쇄 창에서 PDF 저장도 가능 (' + mmdd(luckyCfg().reprintUntil || luckyCfg().date) + '까지)';
+  }
 }
-function toggleLuckyGiven(i){
-  var w = luckyState().winners[i];
-  if(!w || !w.revealedAt) return;
-  if(!confirm(w.given ? w.name + ' 학생의 수여 완료 표시를 취소할까요?' : w.name + ' 학생에게 ' + LUCKY.prize + '을(를) 주셨나요?\n확인을 누르면 수여 완료로 표시됩니다.')) return;
-  w.given = !w.given;
-  renderLuckyBoard();
+// 수여 완료 표시 (선생님 이상 — 출결 데스크에서는 비밀번호를 묻는다)
+function toggleLuckyGiven(sid){
+  var w = luckyRevealed().find(function(x){ return x.id === sid; });
+  if(!w) return;
+  requireRole('teacher').then(function(ok){
+    if(!ok) return;
+    if(!confirm(w.given ? w.name + ' 학생의 수여 완료 표시를 취소할까요?' : w.name + ' 학생에게 ' + (luckyCfg().prize || '상품') + '을(를) 주셨나요?\n확인을 누르면 수여 완료로 표시됩니다.')) return;
+    api('POST', '/api/lucky/given', { sid: sid, given: !w.given }).then(loadState).then(renderLuckyBoard).catch(apiFail);
+  });
 }
 
 // 게시용 A4 명단 — 공개된 당첨자만. 인쇄 창에서 'PDF로 저장'도 가능
 function printLuckyPoster(){
   var rev = luckyRevealed();
   if(!rev.length){ alert('아직 공개된 당첨자가 없습니다.\n당첨자가 등원하면 공개됩니다.'); return; }
-  var d = LUCKY.drawDate.split('-');
+  var d = (luckyCfg().date || today()).split('-');
   var academy = (DB.settings && DB.settings.academyName) || '';
   var names = rev.map(function(w){ return '<li><span class="no">' + escHtml(w.no) + '</span>' + escHtml(w.name) + '</li>'; }).join('');
   var doc = '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>' + luckyMonthLabel() + ' 출결 이벤트 당첨자</title><style>'
@@ -463,7 +400,7 @@ function printLuckyPoster(){
     + '</style></head><body><div class="page">'
     + '<div class="tag">' + Number(d[1]) + '월 출결 이벤트</div>'
     + '<h1>🎉 당첨을 축하합니다! 🎉</h1>'
-    + '<div class="prize">🎁 ' + escHtml(LUCKY.prize) + '</div>'
+    + '<div class="prize">🎁 ' + escHtml(luckyCfg().prize || '') + '</div>'
     + '<ul>' + names + '</ul>'
     + '<div class="msg">꾸준히 출석한 여러분 모두 최고예요!<br>다음 이벤트도 기대해 주세요 😊</div>'
     + '<div class="foot">' + d[0] + '년 ' + Number(d[1]) + '월 ' + Number(d[2]) + '일 추첨' + (academy ? ' · ' + escHtml(academy) : '') + '</div>'
@@ -610,8 +547,9 @@ function openRecordPopup(sid, isNewBest, luckyWin){
   document.getElementById('recordCard').classList.toggle('pepero', pepero || !!win);
   document.getElementById('luckyWinBanner').hidden = !win;
   if(win){
-    document.getElementById('luckyWinMsg').innerHTML = luckyMonthLabel() + ' 출결 이벤트에 당첨됐어요! <b>원장님께 받아가요~</b>';
-    setTimeout(function(){ fanfare('🎁 ' + escHtml(s.name) + ' 당첨! 🎁', '<b>' + LUCKY.prize + '</b> — 원장님께 받아가요~', 4000); }, 150);
+    document.getElementById('luckyWinPrize').textContent = luckyWin.prize || '';
+    document.getElementById('luckyWinMsg').innerHTML = escHtml(luckyWin.label || '') + ' 출결 이벤트에 당첨됐어요! <b>원장님께 받아가요~</b>';
+    setTimeout(function(){ fanfare('🎁 ' + escHtml(s.name) + ' 당첨! 🎁', '<b>' + escHtml(luckyWin.prize || '') + '</b> — 원장님께 받아가요~', 4000); }, 150);
   }
   document.getElementById('recordCard').scrollTop = 0;
 
@@ -1249,149 +1187,32 @@ function weeklyStats(sid, baseDate){
 // 역할을 나눠 둔다.
 //   collectReportInput  입력 수집·검증
 //   renderReportStats   집계 결과 렌더링
-//   callReportApi       AI 호출 (아래 'AI 호출' 절)
+//   generateReport      NAS에 리포트 요청 (아래 'AI 리포트' 절)
 //   renderReportText    AI 결과 렌더링
 
 var reportTone = 'parent';   // 현재 선택된 톤
 
-// ===== 리포트 캐시 (2단 구조) =====
-// 같은 학생·같은 집계값·같은 톤이면 AI에게 물어볼 내용이 똑같다.
-// 이미 받아 둔 문장을 재사용해 불필요한 API 호출을 막는다 (기획서 6-6).
-//
-//   1단 메모리       — 가장 빠름. 새로고침하면 사라짐
-//   2단 localStorage — 브라우저를 껐다 켜도 남음
-//
-// 앱 시작 시 2단을 1단으로 올려 두므로, 조회할 때는 메모리만 보면 된다.
-
-var REPORT_CACHE_KEY = 'acad-report-cache';   // localStorage에 쓰는 이름
-var reportCache = {};                          // 1단 (메모리)
-
-// 캐시를 찾을 때 쓰는 열쇠를 만든다.
-// 집계값이 하나라도 바뀌면 열쇠가 달라져 새로 호출된다.
-function reportCacheKey(st, tone){
-  return [
-    st.student.id, st.monday, st.present, st.totalDays,
-    st.streak, st.avgMinutes, st.grade, tone
-  ].join('|');
-}
-
-// 2단에서 꺼내온다. 저장된 것이 없거나 형식이 깨졌으면 빈 객체를 준다.
-function loadReportCache(){
-  try {
-    var raw = localStorage.getItem(REPORT_CACHE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch(e){
-    return {};   // 실패해도 서비스는 계속 돌아가야 한다. 캐시는 있으면 좋은 것일 뿐
-  }
-}
-
-// 양쪽에 저장한다.
-// 집계값이 바뀌면 이전 리포트는 더 이상 쓸모가 없으므로,
-// 같은 학생·같은 톤의 헌 항목은 지우고 최신 1개만 남긴다.
-function saveReportCache(key, text){
-  // 열쇠는 "학생ID|월요일|출석|운영일|연속|평균체류|등급|톤" 형태다.
-  // 맨 앞의 학생ID와 맨 뒤의 톤이 같으면 같은 조합으로 본다.
-  var parts = key.split('|');
-  var sid   = parts[0];
-  var tone  = parts[parts.length - 1];
-  var isSameCombo = function(k){
-    var p = k.split('|');
-    return p[0] === sid && p[p.length - 1] === tone;
-  };
-
-  // 1단 — 헌 항목을 지우고 새것을 넣는다
-  Object.keys(reportCache).forEach(function(k){
-    if(isSameCombo(k)) delete reportCache[k];
-  });
-  reportCache[key] = text;
-
-  // 2단 — 같은 방식으로 정리 후 저장
-  try {
-    var stored = loadReportCache();
-    Object.keys(stored).forEach(function(k){
-      if(isSameCombo(k)) delete stored[k];
-    });
-    stored[key] = text;
-    localStorage.setItem(REPORT_CACHE_KEY, JSON.stringify(stored));
-  } catch(e){
-    // 용량 초과 등으로 실패해도 무시한다. 1단 메모리는 이미 저장됐다
-    console.warn('리포트 캐시 저장 실패:', e);
-  }
-}
-
-// 앱이 켜질 때 2단 내용을 1단으로 미리 올려 둔다
-reportCache = loadReportCache();
-
-// ===== 리포트 발송 이력 =====
-// 캐시와 목적이 다르므로 저장소를 분리한다.
-//   캐시 — 같은 조건이면 재사용. 조합당 1건만 유지(덮어씀)
-//   이력 — 언제 무엇을 만들었는지의 기록. 누적(지우지 않음)
-// 캐시 기준으로 이력을 관리하면 기록이 사라지므로 함께 둘 수 없다.
-
-var REPORT_HISTORY_KEY = 'acad-report-history';
-
-// 보관 상한. 넘으면 오래된 것부터 자동으로 밀려난다.
-// 학생 40명 기준 주당 약 40건이 쌓이므로 1000건이면 약 6개월치다.
-// 항목당 700바이트 남짓이라 전체 0.7MB 수준이며, 출결 데이터와 함께 써도 여유가 있다.
-var REPORT_HISTORY_MAX = 1000;
-
+// ===== 리포트 기록 =====
+// NAS 버전: 같은 조건의 재사용(캐시)과 생성 기록은 NAS가 맡는다. 어느 기기에서 만들어도 한곳에 쌓인다.
+// 기록은 최근 1,000건까지 NAS에 남는다. 선생님 이상만 볼 수 있다.
 var TONE_LABEL = { parent:'학부모 발송용', student:'학생 열람용', peer:'지난주 보드(자동)' };
-
-function loadReportHistory(){
-  try {
-    var raw = localStorage.getItem(REPORT_HISTORY_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch(e){
-    return [];   // 읽기에 실패해도 서비스는 계속 동작해야 한다
-  }
-}
-
-// 생성에 성공한 리포트만 이력에 남긴다
-function addReportHistory(st, tone, text){
-  var list = loadReportHistory();
-  var d = new Date();
-
-  list.unshift({                       // 최신이 위로 오도록 맨 앞에 넣는다
-    at: fmtDate(d) + ' ' + nowT(),
-    no: st.student.no,
-    name: st.student.name,
-    tone: tone,
-    grade: st.grade,
-    rate: st.rate,
-    present: st.present,
-    totalDays: st.totalDays,
-    period: st.monday + ' ~ ' + st.lastDay,
-    text: text
-  });
-
-  // 최신순으로 정렬돼 있으므로 앞에서 잘라내면 오래된 것이 빠진다
-  var removed = 0;
-  if(list.length > REPORT_HISTORY_MAX){
-    removed = list.length - REPORT_HISTORY_MAX;
-    list = list.slice(0, REPORT_HISTORY_MAX);
-  }
-
-  try {
-    localStorage.setItem(REPORT_HISTORY_KEY, JSON.stringify(list));
-  } catch(e){
-    // 상한을 두었어도 용량 한도에 걸릴 수 있다.
-    // 조용히 넘어가면 원장이 이유를 알 수 없으므로 알린다.
-    console.warn('리포트 이력 저장 실패:', e);
-    showToast('⚠️ 저장 공간이 부족해 이력을 남기지 못했습니다.');
-    return;
-  }
-
-  if(removed > 0){
-    showToast('오래된 리포트 ' + removed + '건이 목록에서 제외되었습니다.');
-  }
-  renderReportHistoryAll();
+var _reportHist = [];
+function loadReportHistory(){ return _reportHist; }
+function fetchReportHistory(){
+  if(ROLE_RANK[META.role] < ROLE_RANK.teacher) return Promise.resolve(_reportHist);
+  return api('GET', '/api/reports/history').then(function(r){ _reportHist = r.rows || []; renderReportHistoryAll(); return _reportHist; })
+    .catch(function(){ return _reportHist; });
 }
 
 function clearReportHistory(){
-  if(!confirm('리포트 발송 이력을 모두 삭제하시겠습니까?\n생성된 리포트 기록이 사라집니다.')) return;
-  try { localStorage.removeItem(REPORT_HISTORY_KEY); } catch(e){}
-  renderReportHistoryAll();
-  showToast('리포트 이력이 삭제되었습니다.');
+  requireRole('admin').then(function(ok){
+    if(!ok) return;
+    if(!confirm('리포트 발송 이력을 모두 삭제하시겠습니까?\n생성된 리포트 기록이 사라집니다.')) return;
+    api('DELETE', '/api/reports/history').then(function(){
+      _reportHist = []; renderReportHistoryAll();
+      showToast('리포트 이력이 삭제되었습니다.');
+    }).catch(apiFail);
+  });
 }
 
 // limit이 0이면 전체를 그린다
@@ -1410,13 +1231,13 @@ function renderReportHistory(boxId, limit){
     return '<div class="hist-item">'
       + '<div class="hist-head">'
       +   '<div class="hist-meta">'
-      +     '<span class="hist-name">' + h.no + ' ' + h.name + '</span>'
-      +     '<span class="hist-badge grade-' + h.grade + '">' + h.grade + '</span>'
-      +     '<span class="hist-tone">' + (TONE_LABEL[h.tone] || h.tone) + '</span>'
+      +     '<span class="hist-name">' + escHtml(h.no) + ' ' + escHtml(h.name) + '</span>'
+      +     '<span class="hist-badge grade-' + escHtml(h.grade) + '">' + escHtml(h.grade) + '</span>'
+      +     '<span class="hist-tone">' + escHtml(TONE_LABEL[h.tone] || h.tone) + '</span>'
       +   '</div>'
-      +   '<span class="hist-at">' + h.at + '</span>'
+      +   '<span class="hist-at">' + escHtml(h.at) + '</span>'
       + '</div>'
-      + '<div class="hist-body">' + h.text + '</div>'
+      + '<div class="hist-body">' + escHtml(h.text) + '</div>'
       + '</div>';
   }).join('');
 
@@ -1435,16 +1256,16 @@ function renderReportHistoryAll(){
 
 // 이력을 CSV로 내보낸다 (화면 표시 제한과 무관하게 전부 내보냄)
 function dlReportHistory(){
-  var list = loadReportHistory();
-  if(!list.length){ showToast('내보낼 리포트 이력이 없습니다.'); return; }
-
-  var rows = [['생성일시','등록번호','이름','톤','기간','출석','운영일','출석률(%)','등급','리포트']];
-  list.forEach(function(h){
-    rows.push([h.at, h.no, h.name, TONE_LABEL[h.tone] || h.tone,
-               h.period, h.present, h.totalDays, h.rate, h.grade, h.text]);
+  fetchReportHistory().then(function(list){
+    if(!list.length){ showToast('내보낼 리포트 이력이 없습니다.'); return; }
+    var rows = [['생성일시','등록번호','이름','톤','기간','출석','운영일','출석률(%)','등급','리포트']];
+    list.forEach(function(h){
+      rows.push([h.at, h.no, h.name, TONE_LABEL[h.tone] || h.tone,
+                 h.period, h.present, h.totalDays, h.rate, h.grade, h.text]);
+    });
+    csvDL('리포트이력.csv', rows);
+    showToast('📥 리포트 이력 다운로드 완료');
   });
-  csvDL('리포트이력.csv', rows);
-  showToast('📥 리포트 이력 다운로드 완료');
 }
 
 // 리포트 화면 진입 시 입력칸 초기화
@@ -1556,174 +1377,14 @@ function showReportMessage(type, text){
   box.innerHTML = '<div class="ro-msg ' + type + '">' + text + '</div>';
 }
 
-// 집계 결과를 AI에게 넘길 텍스트로 변환한다.
-// 판정(등급)은 이미 끝난 상태로 넘긴다. AI는 문장만 쓴다.
-function buildReportData(st){
-  var lines = [
-    '학생 이름: ' + st.student.name,
-    '레벨: ' + (st.student.level || '미지정'),
-    '기간: ' + st.monday + ' ~ ' + st.lastDay + ' (운영 ' + st.totalDays + '일)',
-    '출석: ' + st.present + '일 / ' + st.totalDays + '일 (' + st.rate + '%)',
-    '연속 출석: ' + st.streak + '일 (최장 기록 ' + st.bestStreak + '일)',
-    '평균 체류 시간: ' + st.avgMinutes + '분',
-    '등급: ' + st.grade
-  ];
-  if(st.noCheckout > 0){
-    lines.push('하원 체크 누락: ' + st.noCheckout + '회');
-  }
-  return lines.join('\n');
-}
-
-// ===== AI 호출 (Claude 직접 호출) =====
-// 서버 없이 이 HTML 파일에서 바로 Claude(Anthropic Messages API)를 부른다. (로컬 PC 전용 운영)
-// 브라우저 직접 호출은 'anthropic-dangerous-direct-browser-access' 헤더로 허용을 명시해야 한다.
-// (키가 이 PC 브라우저에 있다는 뜻일 뿐, 이 앱은 원장 PC 한 대 전용이라 의도된 구성이다)
-//
-// 키는 설정 화면에서 한 번 등록하며, 출결 DB와 분리된 저장소에 둔다.
-// → JSON 백업 파일에 키가 섞여 나가지 않는다.
-
-var CLAUDE_URL       = 'https://api.anthropic.com/v1/messages';
-var CLAUDE_VERSION   = '2026-10-21';
-var CLAUDE_MODEL     = 'claude-haiku-5-5';   // 평소에 쓰는 모델 (짧은 리포트 문장용, 가장 저렴)
-// 백업 모델: Haiku가 거절(refusal)하거나 과부하(529)일 때만 한 번 더 부른다.
-// Haiku는 서버 측 자동 재시도(fallbacks)를 지원하지 않아 앱에서 직접 넘긴다.
-// 백업 모델 요청에는 서버 측 fallbacks를 켜서, 거기서도 거절되면 서버가 다른 모델로 다시 시도한다.
-var CLAUDE_BACKUP_MODEL = 'claude-sonnet-5-5';
-var CLAUDE_EFFORT    = 'low';          // 짧은 문장 작성이라 생각을 깊게 할 필요가 없다
-var CLAUDE_MAX_TOKENS = 4000;          // 생각 + 3~5문장에 넉넉한 값
-var CLAUDE_TIMEOUT   = 60000;
-var CLAUDE_KEY_STORE = 'acad-claude-key';
-
-// 예전 Gemini 키는 더 이상 쓰지 않으므로 PC에서 지운다
-
-// 판정은 코드가 끝냈다. AI는 문장만 쓴다.
-var REPORT_PROMPTS = {
-  parent: [
-    '너는 학원 원장을 돕는 주간 리포트 작성 조수다.',
-    '주어진 출결 데이터를 3~5문장의 한국어 리포트로 작성한다.',
-    '규칙:',
-    '- 등급은 이미 정해져 있다. 절대 다시 판단하지 마라.',
-    '- 숫자를 지어내지 마라. 주어진 값만 사용한다.',
-    '- 학부모에게 보낼 글이므로 정중하고 따뜻한 톤으로 쓴다.',
-    '- 질책하지 말고, 개선이 필요하면 격려로 마무리한다.',
-    '- 주어진 정보에 없는 이름·사실을 지어내지 마라. 학생 이름은 입력된 값만 그대로 쓴다.'
-  ].join('\n'),
-  student: [
-    '너는 학원 학생에게 이번 주 출결을 알려주는 조수다.',
-    '주어진 출결 데이터를 3~5문장의 한국어 글로 작성한다.',
-    '규칙:',
-    '- 등급은 이미 정해져 있다. 절대 다시 판단하지 마라.',
-    '- 숫자를 지어내지 마라. 주어진 값만 사용한다.',
-    '- 학생 본인이 읽는 글이므로 친근한 말투로 쓴다.',
-    '- 잘한 점을 먼저 말하고, 아쉬운 점은 짧게 덧붙인다.',
-    '- 주어진 정보에 없는 이름·사실을 지어내지 마라. 학생 이름은 입력된 값만 그대로 쓴다.'
-  ].join('\n'),
-  peer: [
-    "너는 학원 출결 게시판에 올라갈 '지난주 출결 한마디'를 쓰는 조수다.",
-    '이 글은 학원 친구들이 서로 돌려 보는 공개 게시물이다.',
-    '주어진 출결 데이터를 2~3문장의 한국어 글로 작성한다.',
-    '규칙:',
-    '- 등급은 이미 정해져 있다. 절대 다시 판단하지 마라.',
-    '- 숫자를 지어내지 마라. 주어진 값만 사용한다.',
-    '- 친구들이 함께 읽으므로 친근한 존댓말(~요)로 쓴다.',
-    '- 잘한 점을 숫자로 구체적으로 칭찬하고, 이번 주 목표를 한 가지 응원으로 제시한다.',
-    '- 다른 학생과 비교하거나 질책·망신을 주는 표현은 절대 쓰지 마라.',
-    '- 주어진 정보에 없는 이름·사실을 지어내지 마라. 학생 이름은 입력된 값만 그대로 쓴다.'
-  ].join('\n')
-};
-
-function getClaudeKey(){ return ''; }   // NAS 버전: 키는 이 기기에 두지 않는다
-
-// content 배열에서 text 블록만 이어 붙인다 (생각 블록 등은 건너뛴다)
-function extractClaudeText(result){
-  var text = '';
-  (result && result.content || []).forEach(function(block){
-    if(block.type === 'text') text += block.text || '';
-  });
-  return text.trim();
-}
-
-// 성공: {ok:true, text}  /  실패: {ok:false, error:'사용자용 문구'}
-// 인터넷 자체가 끊긴 경우에만 예외를 던진다 (호출하는 쪽에서 "연결 실패"로 처리)
-// NAS 버전: AI 호출은 NAS 서버로 옮긴다 (설계서 6절, 다음 단계). 그때까지 화면에서는 부르지 않는다.
-var AI_ON_NAS_PENDING = '지난주 리포트 AI 생성은 다음 업데이트에서 NAS가 맡습니다. (지금 있는 리포트는 그대로 보입니다)';
-async function callReportApi(data, tone, keyOverride){
-  if(AI_ON_NAS_PENDING) return { ok:false, error: AI_ON_NAS_PENDING };
-  var key = keyOverride || getClaudeKey();
-  if(!key) return { ok:false, error:'AI 키가 등록되지 않았습니다. 설정 → AI 연결에서 Claude API 키를 등록해 주세요.' };
-  if(!data) return { ok:false, error:'출결 데이터가 없습니다.' };
-
-  var system = REPORT_PROMPTS[tone] || REPORT_PROMPTS.parent;
-  var r = await requestClaude(key, CLAUDE_MODEL, system, data, false);
-  if(r.retryWithBackup){
-    console.warn('Claude 백업 모델로 재시도:', r.reason);
-    r = await requestClaude(key, CLAUDE_BACKUP_MODEL, system, data, true);
-  }
-  return r.result;
-}
-
-// 한 모델에 한 번 요청한다.
-// 반환: { result: {ok, text|error}, retryWithBackup: 백업 모델로 넘길지, reason }
-async function requestClaude(key, model, system, data, serverFallback){
-  var headers = {
-    'Content-Type': 'application/json',
-    'x-api-key': key,
-    'anthropic-version': CLAUDE_VERSION,
-    'anthropic-dangerous-direct-browser-access': 'true'
-  };
-  var body = {
-    model: model,
-    max_tokens: CLAUDE_MAX_TOKENS,
-    output_config: { effort: CLAUDE_EFFORT },
-    system: system,
-    messages: [{ role: 'user', content: data }]
-  };
-  if(serverFallback){
-    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
-    body.fallbacks = 'default';
-  }
-
-  var ctrl = new AbortController();
-  var timer = setTimeout(function(){ ctrl.abort(); }, CLAUDE_TIMEOUT);
-  var res;
-  try {
-    res = await fetch(CLAUDE_URL, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctrl.signal });
-  } catch(e){
-    if(e && e.name === 'AbortError') return { result: { ok:false, error:'응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.' } };
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
-
-  // 외부 API의 원문 에러는 화면에 보이지 않는다 (키 일부가 섞여 나올 수 있음). 개발자용으로만 남긴다
-  if(!res.ok){
-    console.error('Claude HTTP 오류:', model, res.status);
-    if(res.status === 401 || res.status === 403)
-      return { result: { ok:false, error:'AI 키가 올바르지 않거나 사용할 수 없습니다. 설정 → AI 연결에서 키를 확인해 주세요.' } };
-    if(res.status === 400)
-      return { result: { ok:false, error:'AI 요청이 거절되었습니다. 키의 크레딧(잔액)이 남아 있는지 확인해 주세요.' } };
-    if(res.status === 429)
-      return { result: { ok:false, rateLimited:true, error:'AI 사용량이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요.' } };
-    return { result: { ok:false, error:'AI 서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.' },
-             retryWithBackup: res.status === 529, reason: 'HTTP ' + res.status };
-  }
-
-  var json = null;
-  try { json = await res.json(); } catch(e){}
-  if(json && json.stop_reason === 'refusal'){
-    console.error('Claude 거절:', model, json.stop_details && json.stop_details.category);
-    return { result: { ok:false, error:'AI가 이 문장 작성을 거절했습니다. 다시 시도해 주세요.' },
-             retryWithBackup: true, reason: 'refusal' };
-  }
-  var text = extractClaudeText(json);
-  if(!text) return { result: { ok:false, error:'리포트를 생성하지 못했습니다.' } };
-  return { result: { ok:true, text:text } };
-}
+// ===== AI 리포트 (NAS가 만든다, 설계서 6절) =====
+// Claude 호출·API 키·같은 조건 재사용은 모두 NAS 서버에 있다. 이 화면은 학생 번호와 톤만 보낸다.
+// (출결 숫자도 NAS가 직접 센다. 여기 카드의 숫자는 보여 주기용이다)
 
 // AI 결과를 화면에 표시
 function renderReportText(text){
   var box = document.getElementById('reportOutput');
-  box.innerHTML = '<div class="ro-box">' + text + '</div>'
+  box.innerHTML = '<div class="ro-box">' + escHtml(text) + '</div>'
     + '<button class="ro-copy" id="reportCopyBtn">복사하기</button>';
 
   document.getElementById('reportCopyBtn').addEventListener('click', function(){
@@ -1734,58 +1395,38 @@ function renderReportText(text){
 }
 
 // 리포트 생성 버튼 클릭 시 실행
+var _reportBusy = false;
 async function generateReport(){
+  if(_reportBusy) return;
   var input = collectReportInput();
   if(!input) return;                       // 검증 실패 시 여기서 중단
 
   var st = weeklyStats(input.sid);
   renderReportStats(st);                   // 카드는 항상 지금 입력된 번호의 것으로 맞춘다
 
-  // 이번 주 출결 기록이 0건이면 API를 호출하지 않는다 (기획서 5-F)
-  // 카드(0/5, 0%)는 그대로 두고 안내 문구만 띄운다
-  // 한 주 전체가 휴원이면 원인이 다르므로 안내도 따로 한다
-  if(st.totalDays === 0){
-    showReportMessage('info', '이번 주는 전체 휴원(운영일 0일)이라 리포트를 만들 출결이 없습니다.');
-    return;
-  }
-  if(st.present === 0){
-    showReportMessage('error', '이번 주 출결 기록이 없습니다. 출결 현황 기록을 확인해주세요.');
-    return;
-  }
-
-    // 이미 같은 조건으로 받아 둔 리포트가 있으면 API를 부르지 않는다 (기획서 6-6)
-  var cacheKey = reportCacheKey(st, input.tone);
-  if(reportCache[cacheKey]){
-    renderReportText(reportCache[cacheKey]);
-    showToast('이전에 생성한 리포트입니다.');
-    return;
-  }
-
-  // 요청 중에는 버튼과 입력칸을 함께 잠근다
-  // (연타로 인한 중복 호출·과금 방지, 기획서 6-6 / 대기 중 번호 변경 방지)
+  // 요청 중에는 버튼과 입력칸을 함께 잠근다 (연타로 인한 중복 호출·과금 방지 / 대기 중 번호 변경 방지)
   var btn  = document.getElementById('reportBtn');
   var code = document.getElementById('reportCode');
+  _reportBusy = true;
   btn.disabled  = true;
   code.disabled = true;
   btn.textContent = '작성 중...';
   showReportMessage('info', 'AI가 리포트를 작성하고 있습니다. 잠시만 기다려 주세요.');
 
   try {
-    var result = await callReportApi(buildReportData(st), input.tone);
-    if(result.ok){
-      saveReportCache(cacheKey, result.text);            // 재사용용 (조합당 1건)
-      addReportHistory(st, input.tone, result.text);     // 기록용 (누적)
-      renderReportText(result.text);
+    var r = await api('POST', '/api/reports/generate', { sid: input.sid, tone: input.tone });
+    if(r.ok){
+      renderReportText(r.text);
+      if(r.cached) showToast('이전에 생성한 리포트입니다.');
+      else fetchReportHistory();
     } else {
-      // 백엔드가 보내준 사용자용 문구를 그대로 표시한다
-      showReportMessage('error', result.error || '리포트를 생성하지 못했습니다.');
+      showReportMessage(r.info ? 'info' : 'error', r.error || '리포트를 생성하지 못했습니다.');
     }
   } catch (e) {
-    // 네트워크 자체가 끊긴 경우 (오프라인 등)
-    console.error('리포트 요청 실패:', e);
-    showReportMessage('error', '연결에 실패했습니다. 네트워크 상태를 확인해 주세요.');
+    showReportMessage('error', (e && e.message) || 'NAS에 연결하지 못했습니다. 학원 와이파이를 확인해 주세요.');
   } finally {
     // 성공하든 실패하든 버튼·입력칸은 반드시 원래대로 되돌린다
+    _reportBusy = false;
     btn.disabled  = false;
     code.disabled = false;
     btn.textContent = '리포트 생성';
@@ -1834,16 +1475,8 @@ document.addEventListener('DOMContentLoaded', function(){
 //   보드     — 4초마다 한 명씩 순환. 드롭다운으로 특정 친구를 고정해 볼 수 있고,
 //              20초간 조작이 없으면 다시 순환으로 돌아간다(공용 PC라 고정된 채 방치되지 않도록).
 
-var AUTO_SLOTS        = ['13:30', '14:00'];  // 1차 시도, 2차(미생성분 재시도)
 var BOARD_INTERVAL_MS = 4000;
 var BOARD_RESUME_MS   = 20000;
-var WEEKLY_KEEP_WEEKS = 8;                   // 오래된 주차는 자동 정리
-// 무료 키는 분당 호출 수 제한이 있어, 40명을 연달아 부르면 429(사용량 제한)가 난다.
-// 학생 사이에 간격을 두고, 429가 나면 1분 쉬었다가 그 학생을 한 번 더 시도한다.
-var GEN_GAP_MS         = 7000;               // 호출 간격 (분당 최대 약 8회)
-var RATE_LIMIT_WAIT_MS = 60000;
-function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-
 function ensureWeekly(){
   if(!DB.weekly || typeof DB.weekly !== 'object') DB.weekly = {};
   if(!DB.weekly.reports) DB.weekly.reports = {};   // { 지난주월요일: { 학생ID: {text, at} } }
@@ -1866,128 +1499,43 @@ function lastWeekReport(sid){
 
 function mmdd(ds){ return Number(ds.slice(5,7)) + '/' + Number(ds.slice(8,10)); }
 
-// 오래된 주차 정리 (저장 공간 보호)
-function pruneWeekly(){
-  var w = ensureWeekly();
-  ['reports','tries'].forEach(function(k){
-    var weeks = Object.keys(w[k]).sort();
-    while(weeks.length > WEEKLY_KEEP_WEEKS) delete w[k][weeks.shift()];
-  });
-}
-
-// ----- 자동 생성 -----
-var _weeklyRunning = false;
-
-// 대상: 지난주 운영일이 있고, 한 번이라도 출석했고, 아직 리포트가 없는 학생
-function weeklyTargets(){
-  var mon = lastWeekMonday();
-  return DB.students.filter(function(s){
-    if(lastWeekReport(s.id)) return false;
-    var st = weeklyStats(s.id, mon);
-    return st.totalDays > 0 && st.present > 0;
-  });
-}
-
-async function runWeeklyGeneration(){
-  if(_weeklyRunning) return;
-  _weeklyRunning = true;
-  renderAutoStatus();
-
-  var mon = lastWeekMonday();
-  var w = ensureWeekly();
-  var targets = weeklyTargets();
-
-  // 한 명씩 차례로 호출한다 (동시 호출 시 API 제한·과금 폭주 방지)
-  for(var i = 0; i < targets.length; i++){
-    var s = targets[i];
-    var st = weeklyStats(s.id, mon);
-    try {
-      if(i > 0) await sleep(GEN_GAP_MS);
-      var r = await callReportApi(buildReportData(st), 'peer');
-      if(r && r.rateLimited){
-        await sleep(RATE_LIMIT_WAIT_MS);
-        r = await callReportApi(buildReportData(st), 'peer');
-      }
-      if(r && r.ok){
-        if(!w.reports[mon]) w.reports[mon] = {};
-        w.reports[mon][s.id] = { text: r.text, at: fmtDate(srvNow()) + ' ' + nowT() };
-        addReportHistory(st, 'peer', r.text);
-      } else {
-        console.warn('지난주 리포트 생성 실패:', s.name, r && r.error);
-      }
-    } catch(e){
-      // 네트워크 자체가 안 되면 나머지도 실패하므로 여기서 멈추고 다음 시도에 맡긴다
-      console.error('지난주 리포트 요청 실패:', e);
-      break;
-    }
-    renderAutoStatus();
-  }
-
-  pruneWeekly();
-  _weeklyRunning = false;
-  renderAutoStatus();
-  renderBoard();
-}
-
-// 30초마다 확인. 지난 시각의 슬롯 중 아직 시도하지 않은 것을 하나씩 실행한다
-function autoTick(){
-  if(_weeklyRunning) return;
-  var td = today();
-  if(isWeekend(td)) return;                 // 주말에는 돌리지 않는다
-
-  if(!getClaudeKey()) return;               // 키 등록 전에는 시도하지 않는다 (등록 후 바로 돌 수 있게)
-
-  var w = ensureWeekly();
-  var thisMon = weekStart();
-  var tries = w.tries[thisMon] || (w.tries[thisMon] = {});
-  var now = nowT();
-
-  for(var i = 0; i < AUTO_SLOTS.length; i++){
-    var slot = AUTO_SLOTS[i];
-    if(now >= slot && !tries[slot]){
-      tries[slot] = td + ' ' + now;         // 먼저 표시해 두어 중복 실행을 막는다
-      runWeeklyGeneration();
-      return;
-    }
-  }
-}
-
-// 원장 화면 — 자동 생성 현황 (수동 버튼은 비상용)
+// ----- 자동 생성 현황 (생성은 NAS가 평일 13:30, 빠진 것은 14:00에 다시) -----
+var _autoStatusTimer = null;
 function renderAutoStatus(){
+  clearTimeout(_autoStatusTimer);
+  _autoStatusTimer = setTimeout(loadAutoStatus, 300);   // 생성 중에는 알림이 잦아 한 번으로 모은다
+}
+function loadAutoStatus(){
   var box = document.getElementById('autoStatus');
-  if(!box) return;
-  var mon = lastWeekMonday();
-  var days = weekDays(mon);
-  var lastDay = days.length ? days[days.length-1] : mon;
-  var w = ensureWeekly();
-  var tries = w.tries[weekStart()] || {};
-  var made = Object.keys(w.reports[mon] || {}).length;
-  var remain = weeklyTargets().length;
-
-  var slotHtml = AUTO_SLOTS.map(function(sl){
-    return '<span class="auto-slot' + (tries[sl] ? ' done' : '') + '">' + sl + ' '
-      + (tries[sl] ? '시도함' : '대기') + '</span>';
-  }).join('');
-
-  var stateText;
-  if(!days.length)          stateText = '지난주는 전체 휴원이라 생성할 리포트가 없습니다.';
-  else if(!getClaudeKey())  stateText = AI_ON_NAS_PENDING;
-  else if(_weeklyRunning)   stateText = '생성 중... (' + made + '건 완료, ' + remain + '건 남음)';
-  else if(remain === 0)     stateText = '대상 학생 리포트가 모두 준비되었습니다. (' + made + '건)';
-  else                      stateText = made + '건 생성 · ' + remain + '건 미생성';
-
-  box.innerHTML =
-      '<div class="auto-head">'
-    +   '<div><b>지난주 리포트 자동 생성</b> <span class="auto-period">'
-    +     mmdd(mon) + ' ~ ' + mmdd(lastDay) + '</span></div>'
-    +   '<div class="auto-slots">' + slotHtml + '</div>'
-    + '</div>'
-    + '<div class="auto-state">' + stateText + '</div>'
-    + ((remain > 0 && !_weeklyRunning && getClaudeKey())
-        ? '<button class="auto-now" id="autoNowBtn">미생성분 지금 생성</button>' : '');
-
-  var btn = document.getElementById('autoNowBtn');
-  if(btn) btn.addEventListener('click', function(){ runWeeklyGeneration(); });
+  if(!box || ROLE_RANK[META.role] < ROLE_RANK.teacher) return;
+  api('GET', '/api/reports/status').then(function(a){
+    var slotHtml = a.slots.map(function(sl){
+      return '<span class="auto-slot' + (sl.triedAt ? ' done' : '') + '">' + sl.slot + ' ' + (sl.triedAt ? '시도함' : '대기') + '</span>';
+    }).join('');
+    var stateText;
+    if(!a.operatingDays)    stateText = '지난주는 전체 휴원이라 생성할 리포트가 없습니다.';
+    else if(!a.hasKey)      stateText = '⚠️ AI 키가 등록되지 않았습니다. 원장님이 설정 → AI 연결에서 등록하면 NAS가 자동으로 만듭니다.';
+    else if(a.running)      stateText = '생성 중... (' + a.made + '건 완료, ' + a.remain + '건 남음)';
+    else if(a.remain === 0) stateText = '대상 학생 리포트가 모두 준비되었습니다. (' + a.made + '건)';
+    else                    stateText = a.made + '건 생성 · ' + a.remain + '건 미생성';
+    if(a.lastError && !a.running && a.remain > 0) stateText += '<br><span class="auto-err">마지막 오류: ' + escHtml(a.lastError) + '</span>';
+    box.innerHTML =
+        '<div class="auto-head">'
+      +   '<div><b>지난주 리포트 자동 생성</b> <span class="auto-period">' + mmdd(a.monday) + ' ~ ' + mmdd(a.lastDay) + '</span></div>'
+      +   '<div class="auto-slots">' + slotHtml + '</div>'
+      + '</div>'
+      + '<div class="auto-state">' + stateText + '</div>'
+      + '<div class="auto-note">NAS가 평일 13:30에 만들고, 빠진 학생은 14:00에 다시 시도합니다. 학원 PC가 꺼져 있어도 됩니다.</div>'
+      + ((a.remain > 0 && !a.running && a.hasKey) ? '<button class="auto-now" id="autoNowBtn">미생성분 지금 생성</button>' : '');
+    var btn = document.getElementById('autoNowBtn');
+    if(btn) btn.addEventListener('click', function(){
+      btn.disabled = true;
+      api('POST', '/api/reports/weekly/run', {}).then(function(r){
+        if(!r.ok) showToast('⚠️ ' + r.error); else showToast('NAS가 리포트를 만들기 시작했습니다.');
+        renderAutoStatus();
+      }).catch(apiFail);
+    });
+  }).catch(function(){});
 }
 
 // ----- 화면 조각: 지난주 리포트 카드 -----
@@ -2249,20 +1797,19 @@ document.addEventListener('DOMContentLoaded', function(){
   var next = document.getElementById('boardNextBtn');  if(next) next.addEventListener('click', function(){ boardStep(1); backToInput(); });
   var play = document.getElementById('boardPlayBtn');  if(play) play.addEventListener('click', function(){ _boardPaused ? resumeBoard() : pauseBoard(); backToInput(); });
 
-  setTimeout(autoTick, 2000);
-  setInterval(autoTick, 30000);
 });
 
 
-// ===== 설정: AI 연결 (Claude API 키) =====
-function maskKey(k){ return k ? ('••••••••' + k.slice(-4)) : ''; }
-
+// ===== 설정: AI 연결 (Claude API 키, 원장님) =====
+// 키는 NAS에만 저장된다. 화면에는 끝 4자리만 보인다. 이 기기에는 남지 않는다.
 function renderKeyStatus(){
   var el = document.getElementById('keyStatus');
-  if(!el) return;
-  var k = getClaudeKey();
-  el.className = 'key-status ' + (k ? 'on' : 'off');
-  el.textContent = k ? ('✅ 등록됨 (' + maskKey(k) + ')') : '⚠️ 등록된 키가 없습니다. AI 문장 없이 통계만 표시됩니다.';
+  if(!el || ROLE_RANK[META.role] < ROLE_RANK.admin) return;
+  api('GET', '/api/reports/status').then(function(a){
+    el.className = 'key-status ' + (a.hasKey ? 'on' : 'off');
+    el.textContent = a.hasKey ? ('✅ 등록됨 (••••••••' + a.keyTail + ')') : '⚠️ 등록된 키가 없습니다. 지난주 보드에 AI 문장 없이 통계만 표시됩니다.';
+    var del = document.getElementById('keyDelBtn'); if(del) del.hidden = !a.hasKey;
+  }).catch(function(){});
 }
 
 function saveClaudeKey(){
@@ -2270,32 +1817,31 @@ function saveClaudeKey(){
   var k = (input.value || '').trim().replace(/^["']|["']$/g, '');
   if(!k){ showToast('키를 붙여 넣어 주세요.'); return; }
   if(k.indexOf('sk-ant-') !== 0 && !confirm('Claude API 키는 보통 sk-ant- 로 시작합니다. 그래도 저장할까요?')) return;
-  try { localStorage.setItem(CLAUDE_KEY_STORE, k); } catch(e){ showToast('⚠️ 키를 저장하지 못했습니다.'); return; }
-  input.value = '';
-  renderKeyStatus(); renderAutoStatus();
-  showToast('✅ AI 키가 저장되었습니다. [연결 테스트]로 확인해 보세요.');
-  setTimeout(autoTick, 500);   // 오늘 자동 생성 시각이 지났다면 바로 시작
+  api('PUT', '/api/ai/key', { key: k }).then(function(){
+    input.value = '';
+    renderKeyStatus();
+    showToast('✅ AI 키를 NAS에 저장했습니다. [연결 테스트]로 확인해 보세요.');
+  }).catch(apiFail);
 }
 
 function deleteClaudeKey(){
-  if(!getClaudeKey()) return;
-  if(!confirm('등록된 AI 키를 삭제할까요?')) return;
-  try { localStorage.removeItem(CLAUDE_KEY_STORE); } catch(e){}
-  renderKeyStatus(); renderAutoStatus();
-  showToast('AI 키를 삭제했습니다.');
+  if(!confirm('등록된 AI 키를 NAS에서 삭제할까요?\n삭제하면 지난주 리포트가 자동으로 만들어지지 않습니다.')) return;
+  api('PUT', '/api/ai/key', { key: '' }).then(function(){
+    renderKeyStatus();
+    showToast('AI 키를 삭제했습니다.');
+  }).catch(apiFail);
 }
 
 async function testClaudeKey(){
   var btn = document.getElementById('keyTestBtn');
-  var typed = (document.getElementById('keyInput').value || '').trim();
-  if(!typed && !getClaudeKey()){ showToast('먼저 키를 붙여 넣어 주세요.'); return; }
+  if((document.getElementById('keyInput').value || '').trim()){ showToast('붙여 넣은 키를 먼저 [저장]해 주세요.'); return; }
   btn.disabled = true; btn.textContent = '확인 중...';
   try {
-    var r = await callReportApi('학생 이름: 테스트\n출석: 1일 / 1일 (100%)\n등급: 최고', 'student', typed || null);
+    var r = await api('POST', '/api/ai/test', {});
     if(r.ok) alert('✅ AI 연결 성공!\n\n받은 문장 예시:\n' + r.text);
     else alert('❌ AI 연결 실패\n\n' + r.error);
   } catch(e){
-    alert('❌ 인터넷에 연결되어 있지 않습니다.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+    alert('❌ ' + ((e && e.message) || 'NAS에 연결하지 못했습니다.'));
   } finally {
     btn.disabled = false; btn.textContent = '연결 테스트';
   }
@@ -2327,7 +1873,6 @@ document.addEventListener('DOMContentLoaded', function(){
   var kSave = document.getElementById('keySaveBtn');   if(kSave) kSave.addEventListener('click', saveClaudeKey);
   var kTest = document.getElementById('keyTestBtn');   if(kTest) kTest.addEventListener('click', testClaudeKey);
   var kDel  = document.getElementById('keyDelBtn');    if(kDel)  kDel.addEventListener('click', deleteClaudeKey);
-  renderKeyStatus();
   renderBackupInfo();
 
   // 출결 기록이 있는데 백업이 오래됐으면 켤 때 한 번 알려 준다
@@ -2629,7 +2174,7 @@ function renderAll(boardChanged){
   renderRecent(); renderRank3Group(); renderRoster(); renderLuckyBoard();
   if(boardChanged) renderBoard();
   if(id === 'students') renderStudents();
-  if(id === 'settings'){ renderHolidays(); renderSecurity(); }
+  if(id === 'settings'){ renderHolidays(); renderSecurity(); renderEventStatus(); }
   if(id === 'report') renderAutoStatus();
   renderLockBadge();
 }
@@ -3254,3 +2799,52 @@ document.addEventListener('DOMContentLoaded', function(){
     if(active && active.id === 'screen-settings') loadSmsStatus(false);
   };
 });
+
+// ===== 설정: 이벤트 관리 (럭키 드로우, 원장님) — 설계서 7절 =====
+// 원장님 화면에도 당첨자 이름은 나오지 않는다. 뽑혔는지·대상이 몇 명인지만 보인다.
+function renderEventConfig(){
+  var c = luckyCfg();
+  var box = document.getElementById('evExList');
+  if(!box || ROLE_RANK[META.role] < ROLE_RANK.admin) return;
+  document.getElementById('evEnabled').checked = !!c.enabled;
+  document.getElementById('evDate').value = c.date || '';
+  document.getElementById('evCount').value = c.count || 5;
+  document.getElementById('evPrize').value = c.prize || '';
+  document.getElementById('evReprint').value = c.reprintUntil || '';
+  var ex = c.exclude || [];
+  box.innerHTML = DB.students.length ? DB.students.map(function(s){
+    return '<label class="ev-ex"><input type="checkbox" value="' + Number(s.id) + '"' + (ex.indexOf(s.id) >= 0 ? ' checked' : '') + '>'
+      + '<span class="ev-no">' + escHtml(s.no) + '</span>' + escHtml(s.name) + '</label>';
+  }).join('') : '<div class="hist-empty">등록된 원생이 없습니다.</div>';
+  var countEx = function(){ document.getElementById('evExCount').textContent = '(' + box.querySelectorAll('input:checked').length + '명)'; };
+  box.onchange = countEx; countEx();
+  renderEventStatus();
+}
+function renderEventStatus(){
+  var el = document.getElementById('evStatus');
+  if(!el) return;
+  var c = luckyCfg(), td = today(), txt, on = false;
+  if(!c.enabled || !c.date)          txt = '꺼져 있습니다.';
+  else if(c.date < td)               txt = mmdd(c.date) + ' 이벤트가 끝났습니다. 공개된 당첨자 ' + luckyRevealed().length + '명' + (c.canPrint ? ' · 데이터 관리에서 명단 재인쇄 가능' : '');
+  else if(c.drawn)                 { txt = '✅ 오늘 추첨 완료 (대상 ' + c.poolSize + '명 중 ' + c.total + '명, 비공개) · 공개 ' + luckyRevealed().length + '명'; on = true; }
+  else if(c.date === td)             txt = '⚠️ 오늘인데 아직 뽑지 못했습니다. 대상 학생이 ' + (c.eligibleNow || 0) + '명입니다.';
+  else                             { txt = '📅 ' + mmdd(c.date) + ' 0시에 추첨합니다. 지금 기준 대상 ' + (c.eligibleNow || 0) + '명 · 당첨 ' + c.count + '명 · ' + (c.prize || ''); on = true; }
+  el.className = 'key-status ' + (on ? 'on' : 'off');
+  el.textContent = txt;
+}
+function saveEventConfig(){
+  var body = {
+    enabled: document.getElementById('evEnabled').checked,
+    date: document.getElementById('evDate').value,
+    count: Number(document.getElementById('evCount').value),
+    prize: document.getElementById('evPrize').value.trim(),
+    reprintUntil: document.getElementById('evReprint').value,
+    exclude: Array.prototype.map.call(document.querySelectorAll('#evExList input:checked'), function(i){ return Number(i.value); })
+  };
+  var c = luckyCfg();
+  if(c.drawn && body.date === c.date && !confirm('오늘 추첨은 이미 끝났습니다.\n인원·제외 학생을 바꿔도 다시 뽑지 않습니다. 저장할까요?')) return;
+  api('PUT', '/api/lucky/config', body).then(loadState).then(function(){
+    renderEventConfig(); renderLuckyBoard();
+    showToast('✅ 이벤트 설정을 저장했습니다.');
+  }).catch(apiFail);
+}

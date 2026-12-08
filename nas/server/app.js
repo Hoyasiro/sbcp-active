@@ -11,14 +11,16 @@ import { parseCookies, clientIp, sendJson, readJson, serveStatic, HttpError } fr
 import { snapshot } from './backup.js';
 import { createPoints } from './points.js';
 import { createSms } from './sms.js';
+import { createAi, TONE_LABEL } from './ai.js';
+import { createEvents } from './events.js';
 import { today, nowHM, now, fmtDate, fmtHM, isDate, isHM } from './time.js';
 
-export const APP_VERSION = 'SBCP NAS 0.3';
+export const APP_VERSION = 'SBCP NAS 0.4';
 const UNDO_MS = 8000;   // 화면의 6초 취소 버튼 + 여유
 const RANK = { public: 0, teacher: 1, admin: 2 };
 const DEF_SETTINGS = { academyName: '삼성영어 셀레나', phone: '' };
 
-export function createApp({ db, auth, dataDir, publicDir, log = console.log, smsSend, startWorkers = true }) {
+export function createApp({ db, auth, dataDir, publicDir, log = console.log, smsSend, aiFetch, aiGapMs, startWorkers = true }) {
   // ----- 변경 알림 (다른 기기 화면을 바로 새로 그리게) -----
   let version = 1;
   const listeners = new Set();
@@ -33,7 +35,9 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
   const points = createPoints(db, { changed: () => changed(), log });
   const sms = createSms(db, { points, changed: () => changed(), log, ...(smsSend ? { send: smsSend } : {}),
     academyName: () => Object.assign({}, DEF_SETTINGS, kvGet(db, 'settings', {})).academyName });
-  if (startWorkers) sms.start();
+  const ai = createAi(db, { changed: () => changed(), log, ...(aiFetch ? { fetchImpl: aiFetch } : {}), ...(aiGapMs != null ? { gapMs: aiGapMs, rateWaitMs: aiGapMs } : {}) });
+  const events = createEvents(db, { changed: () => changed(), log });
+  if (startWorkers) { sms.start(); ai.start(); events.start(); }
 
   // ----- 데이터 → 화면용 모양 (데스크톱판 DB와 같은 모양) -----
   function studentOut(r, role) {
@@ -59,7 +63,8 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
       holidays: db.prepare('SELECT date FROM holidays ORDER BY date').all().map((r) => r.date),
       settings: Object.assign({}, DEF_SETTINGS, kvGet(db, 'settings', {})),
       weekly: kvGet(db, 'weekly', { reports: {}, tries: {} }),
-      lucky: kvGet(db, 'lucky', {}),
+      lucky: events.stateOut(who.role),
+      ai: RANK[who.role] >= RANK.teacher ? { hasKey: !!kvGet(db, 'aiKey', ''), running: ai.isRunning() } : null,
       // 포인트는 선생님 이상만 (학원 화면에는 보여 주지 않는다, 9-5절)
       points: RANK[who.role] >= RANK.teacher ? { summary: points.summary(), config: points.config() } : null,
       sms: RANK[who.role] >= RANK.admin ? sms.status().counts : null,
@@ -78,13 +83,14 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
     try { points.weeklyBonus(); } catch (e) { log('⚠️ 출석 보너스 계산 실패: ' + e.message); }   // 월요일 첫 등원 전에 보너스를 넣어 둔다
     const td = today(), t = nowHM();
     const rec = db.prepare('SELECT in_time, out_time FROM attendance WHERE date = ? AND student_id = ?').get(td, s.id);
-    let result, pt = null;
+    let result, pt = null, lucky = null;
     if (!rec) {
       tx(db, () => {
         db.prepare('INSERT INTO attendance (date, student_id, in_time, out_time) VALUES (?, ?, ?, NULL)').run(td, s.id, t);
         pt = points.onCheckIn(s.id, td);
       });
       result = 'in';
+      try { lucky = events.onCheckIn(s.id); } catch (e) { log('⚠️ 이벤트 공개 실패: ' + e.message); }
     } else if (!rec.out_time) {
       db.prepare('UPDATE attendance SET out_time = ? WHERE date = ? AND student_id = ?').run(t, td, s.id);
       result = 'out';
@@ -99,7 +105,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
     const r2 = db.prepare('SELECT in_time, out_time FROM attendance WHERE date = ? AND student_id = ?').get(td, s.id);
     // 학생 본인이 자기 포인트를 잠깐 본다 (등원 때만)
     const point = pt ? { added: pt.added, balance: pt.balance } : null;
-    return { result, student: studentOut(s, 'public'), date: td, record: { inTime: r2.in_time, outTime: r2.out_time || null }, undoToken: token, point };
+    return { result, student: studentOut(s, 'public'), date: td, record: { inTime: r2.in_time, outTime: r2.out_time || null }, undoToken: token, point, lucky };
   }
 
   function undoAttend(token) {
@@ -110,6 +116,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
       tx(db, () => {
         db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(u.date, u.sid);
         points.onCheckInRemoved(u.sid, u.date, '학생 취소');
+        events.onCheckInRemoved(u.sid, u.date);
       });
     }
     else db.prepare('UPDATE attendance SET out_time = NULL WHERE date = ? AND student_id = ?').run(u.date, u.sid);
@@ -124,6 +131,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
       tx(db, () => {
         db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(td, id);
         points.onCheckInRemoved(id, td, '출결 삭제');
+        events.onCheckInRemoved(id, td);
       });
     }
     else if (field === 'outTime') db.prepare('UPDATE attendance SET out_time = NULL WHERE date = ? AND student_id = ?').run(td, id);
@@ -206,7 +214,9 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
     const n = now();
     return {
       students: st.students, attendance: st.attendance, stats: {}, holidays: st.holidays,
-      settings: st.settings, weekly: st.weekly, lucky: st.lucky,
+      settings: st.settings, weekly: st.weekly,
+      ...events.exportAll(),
+      reportHistory: ai.history(),
       ...points.exportAll(),
       backupAt: fmtDate(n) + ' ' + fmtHM(n), appVersion: APP_VERSION,
     };
@@ -265,7 +275,8 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
         }));
       }
       kvSet(db, 'weekly', obj.weekly && typeof obj.weekly === 'object' ? obj.weekly : { reports: {}, tries: {} });
-      kvSet(db, 'lucky', obj.lucky && typeof obj.lucky === 'object' ? obj.lucky : {});
+      events.importAll(obj);
+      if (Array.isArray(obj.reportHistory)) kvSet(db, 'reportHistory', obj.reportHistory.slice(0, 1000));
       pr = points.importAll(obj, ids, keepPoints);
     });
     changed();
@@ -379,6 +390,34 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
       if (m('POST', /^\/api\/sms\/retry$/)) { need(who, 'admin'); return sendJson(res, 200, sms.retryFailed()); }
       if ((r = m('POST', /^\/api\/sms\/(\d+)\/cancel$/))) { need(who, 'admin'); return sendJson(res, 200, sms.cancelOne(Number(r[1]))); }
 
+      // ----- AI 리포트 -----
+      if (m('POST', /^\/api\/reports\/generate$/)) { need(who, 'teacher'); return sendJson(res, 200, await ai.generate(await readJson(req))); }
+      if (m('POST', /^\/api\/reports\/weekly\/run$/)) {
+        need(who, 'teacher');
+        if (ai.isRunning()) return sendJson(res, 200, { ok: false, error: '이미 만들고 있습니다.' });
+        if (!kvGet(db, 'aiKey', '')) return sendJson(res, 200, { ok: false, error: 'AI 키가 등록되지 않았습니다.' });
+        ai.runWeekly().catch((e) => log('⚠️ 리포트 생성 오류: ' + e.message));   // 오래 걸리므로 기다리지 않는다
+        return sendJson(res, 200, { ok: true, started: true });
+      }
+      if (m('GET', /^\/api\/reports\/status$/)) { need(who, 'teacher'); return sendJson(res, 200, ai.status()); }
+      if (m('GET', /^\/api\/reports\/history$/)) { need(who, 'teacher'); return sendJson(res, 200, { rows: ai.history(), toneLabel: TONE_LABEL }); }
+      if (m('DELETE', /^\/api\/reports\/history$/)) { need(who, 'admin'); return sendJson(res, 200, ai.clearHistory()); }
+      if (m('PUT', /^\/api\/ai\/key$/)) {
+        need(who, 'admin');
+        r = ai.saveKey(await readJson(req));
+        if (!r.ok) throw new HttpError(400, r.error);
+        return sendJson(res, 200, r);
+      }
+      if (m('POST', /^\/api\/ai\/test$/)) { need(who, 'admin'); return sendJson(res, 200, await ai.testKey()); }
+
+      // ----- 이벤트 (럭키 드로우) -----
+      if (m('PUT', /^\/api\/lucky\/config$/)) { need(who, 'admin'); return sendJson(res, 200, events.saveConfig(await readJson(req))); }
+      if (m('POST', /^\/api\/lucky\/given$/)) {
+        need(who, 'teacher');
+        const b = await readJson(req);
+        return sendJson(res, 200, events.setGiven(b.sid, b.given));
+      }
+
       if (m('GET', /^\/api\/backup$/)) {
         need(who, 'admin');
         const body = JSON.stringify(exportBackup());
@@ -399,12 +438,12 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
   }
 
   function close() {
-    sms.stop();
+    sms.stop(); ai.stop(); events.stop();
     clearInterval(heartbeat);
     for (const res of listeners) { try { res.end(); } catch {} }
     listeners.clear();
   }
 
-  return { handle, close, points, sms };
+  return { handle, close, points, sms, ai, events };
 }
 

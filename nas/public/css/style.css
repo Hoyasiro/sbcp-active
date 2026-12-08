@@ -868,3 +868,12 @@ body.dark .lb-title { color:#b99bff; }
 .sms-time { margin-left:auto; font-size:12px; color:var(--text2); font-family:'Outfit',sans-serif; }
 .sms-body { font-size:13px; color:var(--text); margin-top:6px; line-height:1.5; }
 .sms-err { font-size:12px; color:#b91c1c; margin-top:4px; }
+
+/* ===== 5단계: AI 리포트 현황 · 이벤트 관리 ===== */
+.auto-note { font-size:12px; color:var(--text2); margin-top:6px; }
+.auto-err { color:var(--pink); font-size:12px; }
+.ev-ex-head { font-size:13px; font-weight:700; margin:10px 0 6px; color:var(--text2); }
+.ev-ex-list { max-height:180px; overflow-y:auto; border:1px solid var(--border, #e3e3ef); border-radius:10px; padding:6px; display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:4px; }
+.ev-ex { display:flex; align-items:center; gap:6px; font-size:13px; padding:4px 6px; border-radius:6px; cursor:pointer; }
+.ev-ex:hover { background:rgba(123,63,228,.07); }
+.ev-ex .ev-no { font-size:11px; color:var(--text2); min-width:18px; }
