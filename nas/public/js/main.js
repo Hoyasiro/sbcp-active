@@ -2667,3 +2667,128 @@ document.addEventListener('DOMContentLoaded', function(){
     showResult('error', 'NAS에 연결할 수 없습니다', e.message);
   });
 });
+
+// ===== 선생님 화면: 오늘 출결 + 학부모 연락 (설계서 3-1, 5-4절) =====
+// 선생님 공용 비밀번호로 연다. 폰 세로 화면 기준.
+TAB_ROLE.teacher = 'teacher';
+var _tcFilter = 'all';
+
+function tcDate(){
+  var el = document.getElementById('tcDate');
+  if(el && !el.value) el.value = today();
+  return (el && el.value) || today();
+}
+function tcStatus(sid, date){
+  var r = DB.attendance[date] && DB.attendance[date][sid];
+  if(!r || !r.inTime) return { key:'none', label:'미등원', r:null };
+  if(r.outTime) return { key:'out', label:'하원 ' + r.outTime, r:r };
+  return { key:'in', label:'등원 ' + r.inTime, r:r };
+}
+function setTcFilter(f){ _tcFilter = f; renderTeacher(); }
+
+function renderTeacher(){
+  var list = document.getElementById('tcList');
+  if(!list) return;
+  var date = tcDate();
+  var q = (document.getElementById('tcSearch').value || '').trim();
+  var sorted = [].concat(DB.students).sort(function(a,b){ return a.no.localeCompare(b.no); });
+  var cnt = { all:sorted.length, in:0, out:0, none:0 };
+  sorted.forEach(function(s){ cnt[tcStatus(s.id, date).key]++; });
+  var holiday = !isOperatingDay(date);
+  var chips = [['all','전체'],['in','🟢 등원'],['out','🟠 하원'],['none','⚪ 미등원']];
+  document.getElementById('tcChips').innerHTML = chips.map(function(c){
+    return '<button class="tc-chip' + (_tcFilter===c[0] ? ' on' : '') + '" onclick="setTcFilter(\'' + c[0] + '\')">'
+      + c[1] + ' ' + cnt[c[0]] + '</button>';
+  }).join('') + (holiday ? '<span class="tc-holiday">휴원일·주말</span>' : '');
+
+  var rows = sorted.filter(function(s){
+    if(_tcFilter !== 'all' && tcStatus(s.id, date).key !== _tcFilter) return false;
+    return !q || s.name.indexOf(q) >= 0 || s.no.indexOf(q) >= 0;
+  });
+  if(!rows.length){
+    list.innerHTML = '<div class="tc-empty">' + (DB.students.length ? '해당하는 학생이 없습니다' : '등록된 학생이 없습니다') + '</div>';
+    return;
+  }
+  list.innerHTML = rows.map(function(s){
+    var st = tcStatus(s.id, date);
+    var times = st.r ? (st.r.inTime + ' → ' + (st.r.outTime || '수업 중')) : '';
+    return '<button class="tc-row ' + st.key + '" onclick="openTcStudent(' + s.id + ')">'
+      + '<span class="stu-badge">' + escHtml(s.no) + '</span>'
+      + '<span class="tc-name">' + escHtml(s.name) + '<small>' + (times || '&nbsp;') + '</small></span>'
+      + '<span class="tc-state">' + escHtml(st.key === 'none' ? '미등원' : (st.key === 'in' ? '등원' : '하원')) + '</span>'
+      + '</button>';
+  }).join('');
+}
+
+function telHref(phone){ return String(phone || '').replace(/[^0-9]/g, ''); }
+function tcContactRow(label, phone, sms){
+  if(!phone) return '<div class="tc-contact none"><b>' + label + '</b><span>번호 없음</span></div>';
+  var n = telHref(phone);
+  return '<div class="tc-contact"><b>' + label + '</b><span>' + escHtml(phone)
+    + (sms ? '' : ' <em>자동문자 끔</em>') + '</span>'
+    + '<a class="tc-btn call" href="tel:' + n + '">📞 전화</a>'
+    + '<a class="tc-btn sms" href="sms:' + n + '">💬 문자</a></div>';
+}
+
+var _tcOpenId = null;
+function openTcStudent(id){
+  _tcOpenId = id;
+  renderTcSheet();
+  document.getElementById('tcMov').classList.add('show');
+}
+function renderTcSheet(){
+  var s = DB.students.find(function(x){ return x.id === _tcOpenId; });
+  var sheet = document.getElementById('tcSheet');
+  if(!s){ document.getElementById('tcMov').classList.remove('show'); return; }
+  var date = tcDate(), st = tcStatus(s.id, date), stat = DB.stats[s.id];
+  var ym = date.slice(0,7);
+  var dates = Object.keys(DB.attendance).filter(function(d){
+    return DB.attendance[d][s.id] && DB.attendance[d][s.id].inTime;
+  }).sort().reverse().slice(0, 10);
+  var hist = dates.length ? dates.map(function(d){
+    var r = DB.attendance[d][s.id];
+    var w = ['일','월','화','수','목','금','토'][new Date(d + 'T00:00:00').getDay()];
+    return '<div class="tc-hist"><span>' + d.slice(5).replace('-', '/') + ' (' + w + ')</span><span>'
+      + r.inTime + ' → ' + (r.outTime || '—') + '</span></div>';
+  }).join('') : '<div class="tc-empty">출결 기록이 없습니다</div>';
+  sheet.innerHTML =
+      '<div class="tc-head"><span class="stu-badge">' + escHtml(s.no) + '</span><div><div class="mtitle">' + escHtml(s.name) + '</div>'
+    + '<div class="tc-sub">' + (s.level ? 'Lv ' + escHtml(s.level) + ' · ' : '') + (date === today() ? '오늘 ' : date.slice(5).replace('-','/') + ' ') + escHtml(st.label) + '</div></div></div>'
+    + '<div class="tc-sec">학부모 연락</div>'
+    + tcContactRow('엄마', s.momPhone, s.momSms) + tcContactRow('아빠', s.dadPhone, s.dadSms)
+    + '<div class="tc-note">전화·문자는 이 폰의 번호로 연결됩니다.</div>'
+    + '<div class="tc-sec">출결 기록 · ' + Number(ym.slice(5)) + '월 출석 ' + ((stat && stat.monthly[ym]) || 0) + '일 · 🔥 연속 ' + liveStreak(s.id) + '일</div>'
+    + hist
+    + '<div class="mbtns"><button class="mc" onclick="closeMov(\'tcMov\')">닫기</button></div>';
+}
+
+document.addEventListener('DOMContentLoaded', function(){
+  var prevShow = showTab;
+  showTab = function(n){
+    if(n === 'teacher'){
+      document.querySelectorAll('.screen').forEach(function(s){ s.classList.remove('active'); });
+      document.querySelectorAll('.side-item').forEach(function(t){ t.classList.remove('active'); });
+      document.getElementById('screen-teacher').classList.add('active');
+      document.getElementById('tab-teacher').classList.add('active');
+      document.getElementById('tcDate').value = today();
+      renderTeacher();
+      return;
+    }
+    prevShow(n);
+  };
+  var prevRender = renderAll;
+  var firstRender = true;
+  renderAll = function(b){
+    prevRender(b);
+    // 선생님 폰(데스크가 아닌 좁은 화면)이 기억된 상태로 열리면 바로 '오늘 출결'을 보여 준다
+    if(firstRender){
+      firstRender = false;
+      if(!META.desk && !META.needsSetup && ROLE_RANK[META.role] >= 1 && window.innerWidth <= 768){ showTab('teacher'); return; }
+    }
+    // 잠기면 연락처 창을 닫는다
+    if(ROLE_RANK[META.role] < 1) document.getElementById('tcMov').classList.remove('show');
+    var active = document.querySelector('.screen.active');
+    if(active && active.id === 'screen-teacher') renderTeacher();
+    if(document.getElementById('tcMov').classList.contains('show')) renderTcSheet();
+  };
+});

@@ -738,3 +738,47 @@ body.dark .lb-title { color:#b99bff; }
 @media (max-width: 768px) {
   .lock-item { margin:0; flex:0 0 auto; padding:6px 8px; font-size:12px; white-space:nowrap; border-radius:10px; align-self:center; }
 }
+
+/* ===== 선생님 화면: 오늘 출결 ===== */
+.tc-date { border:2px solid var(--border); border-radius:12px; padding:10px 12px; font-size:15px; font-family:'Noto Sans KR',sans-serif; color:var(--navy); background:var(--surface); }
+.tc-chips { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px; align-items:center; }
+.tc-chip { border:2px solid var(--border); background:var(--surface); color:var(--text2); border-radius:20px; padding:8px 14px; font-size:14px; font-weight:700; font-family:'Noto Sans KR',sans-serif; cursor:pointer; }
+.tc-chip.on { border-color:var(--pink); background:var(--pink-light); color:var(--pink); }
+.tc-holiday { font-size:12px; color:var(--text2); }
+.tc-search { width:100%; border:2px solid var(--border); border-radius:14px; padding:12px 16px; font-size:16px; font-family:'Noto Sans KR',sans-serif; background:var(--surface); color:var(--navy); outline:none; margin-bottom:12px; }
+.tc-search:focus { border-color:var(--pink); }
+.tc-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:10px; }
+.tc-row { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:16px; border:1px solid var(--border); background:var(--surface); text-align:left; cursor:pointer; font-family:'Noto Sans KR',sans-serif; }
+.tc-row:active { transform:scale(.99); }
+.tc-name { flex:1; min-width:0; font-size:17px; font-weight:800; color:var(--navy); display:flex; flex-direction:column; }
+.tc-name small { font-size:12px; font-weight:500; color:var(--text2); margin-top:2px; }
+.tc-state { font-size:13px; font-weight:800; padding:4px 10px; border-radius:12px; background:var(--gray); color:var(--text2); white-space:nowrap; }
+.tc-row.in .tc-state { background:#dcfce7; color:#15803d; }
+.tc-row.out .tc-state { background:#ffedd5; color:#c2410c; }
+.tc-empty { text-align:center; color:var(--text2); padding:28px 0; font-size:14px; grid-column:1/-1; }
+.tc-sheet { padding:24px; }
+.tc-head { display:flex; gap:14px; align-items:center; margin-bottom:8px; }
+.tc-head .mtitle { margin-bottom:2px; }
+.tc-sub { font-size:14px; color:var(--text2); font-weight:600; }
+.tc-sec { font-size:13px; font-weight:800; color:var(--pink); margin:18px 0 8px; }
+.tc-contact { display:flex; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.tc-contact b { width:36px; color:var(--navy); }
+.tc-contact span { flex:1; min-width:120px; font-size:16px; color:var(--navy); font-family:'Outfit','Noto Sans KR',sans-serif; }
+.tc-contact em { display:inline-block; white-space:nowrap; font-style:normal; font-size:11px; color:var(--text2); background:var(--gray); border-radius:8px; padding:2px 6px; }
+.tc-contact.none span { color:var(--text2); font-size:14px; }
+.tc-btn { text-decoration:none; padding:10px 14px; border-radius:12px; font-weight:800; font-size:14px; white-space:nowrap; }
+.tc-btn.call { background:#dcfce7; color:#15803d; }
+.tc-btn.sms { background:var(--pink-light); color:var(--pink); }
+.tc-note { font-size:12px; color:var(--text2); margin-top:8px; }
+.tc-hist { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px dashed var(--border); font-size:14px; color:var(--navy); }
+@media (max-width: 768px) {
+  #tab-data { display:none; }   /* 백업·복구는 학원 PC에서 */
+  #screen-teacher .page-header { flex-direction:column; align-items:flex-start; gap:10px; }
+  .tc-list { grid-template-columns:1fr; }
+  .tc-sheet { padding:20px 18px; max-height:88vh; }
+}
+@media (max-width: 768px) {
+  .side-item { white-space:nowrap; min-width:0; letter-spacing:-.4px; }
+  .side-item svg { flex-shrink:0; }
+  .lock-item { white-space:normal; max-width:84px; line-height:1.25; text-align:center; }
+}
