@@ -3168,3 +3168,89 @@ document.addEventListener('DOMContentLoaded', function(){
     if(active && active.id === 'screen-settings') renderPtCfgSummary();
   };
 });
+
+// ===== 학부모 자동 문자 (원장님 설정, 설계서 5절) =====
+var SMS_STATUS_KO = { pending:'대기', sent:'보냄', failed:'못 보냄', canceled:'취소' };
+var _smsLast = null;
+function loadSmsStatus(fillForm){
+  if(ROLE_RANK[META.role] < 2) return Promise.resolve();
+  return api('GET', '/api/sms').then(function(st){
+    _smsLast = st;
+    var c = st.config, n = st.counts, el = document.getElementById('smsStatus');
+    var parts = [c.enabled ? '🟢 켜짐' : '⚪ 꺼짐', '대기 ' + n.pending + '건', '오늘 보냄 ' + n.sentToday + '건'];
+    if(n.failed) parts.push('⚠️ 못 보냄 ' + n.failed + '건');
+    var warn = '';
+    if(c.enabled && !(c.url && c.username && c.hasPassword)) warn = '<br>발송 앱 주소·아이디·비밀번호를 넣어야 보냅니다. (그 전까지 문자는 대기열에 쌓입니다)';
+    else if(st.health.lastError && (!st.health.lastOkAt || st.health.lastErrorAt > st.health.lastOkAt)) warn = '<br>⚠️ ' + escHtml(st.health.lastError);
+    el.innerHTML = parts.join(' · ') + warn;
+    el.className = 'key-status' + (n.failed || warn ? ' warn' : '');
+    if(fillForm){
+      document.getElementById('smsEnabled').checked = c.enabled;
+      document.getElementById('smsUrl').value = c.url;
+      document.getElementById('smsUser').value = c.username;
+      document.getElementById('smsPw').value = '';
+      document.getElementById('smsPw').placeholder = c.hasPassword ? '저장됨 (바꿀 때만 입력)' : '발송 앱에 나온 비밀번호';
+    }
+    if(document.getElementById('smsMov').classList.contains('show')) renderSmsLog();
+  }).catch(function(){});
+}
+function saveSmsConfig(){
+  var body = {
+    enabled: document.getElementById('smsEnabled').checked,
+    url: document.getElementById('smsUrl').value.trim(),
+    username: document.getElementById('smsUser').value.trim(),
+    password: document.getElementById('smsPw').value
+  };
+  api('PUT', '/api/sms/config', body).then(function(){
+    showToast('✅ 문자 설정을 저장했습니다.');
+    return loadSmsStatus(true);
+  }).catch(apiFail);
+}
+function smsTest(){
+  var to = document.getElementById('smsTestTo').value.trim();
+  if(!to){ showToast('시험 문자를 받을 번호를 넣어 주세요.'); return; }
+  showToast('📨 보내는 중…');
+  api('POST', '/api/sms/test', { to: to }).then(function(){
+    showToast('✅ 시험 문자를 보냈습니다. 폰에서 확인해 주세요.');
+    loadSmsStatus(false);
+  }).catch(function(e){ apiFail(e); loadSmsStatus(false); });
+}
+function openSmsLog(){
+  document.getElementById('smsMov').classList.add('show');
+  renderSmsLog();
+  loadSmsStatus(false);
+}
+function renderSmsLog(){
+  var st = _smsLast, box = document.getElementById('smsSheet');
+  if(!st){ box.innerHTML = '<div class="tc-empty">불러오는 중…</div>'; return; }
+  // 기기 시계·시간대와 상관없이 NAS(한국) 시각으로 보여 준다
+  var fmtT = function(ms){ if(!ms) return ''; return new Date(ms).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }); };
+  box.innerHTML = '<div class="mtitle">📱 자동 문자 기록</div>'
+    + '<p class="holiday-desc">최근 40건입니다. 원장님 폰이 학원 와이파이에 없으면 <b>대기</b>로 쌓였다가 돌아오면 보냅니다. 12시간 안에 못 보낸 문자는 <b>못 보냄</b>이 됩니다.</p>'
+    + (st.counts.failed ? '<div class="key-actions"><button class="holiday-fixed-btn" onclick="smsRetry()">못 보낸 ' + st.counts.failed + '건 다시 보내기</button></div>' : '')
+    + (st.recent.length ? st.recent.map(function(r){
+        return '<div class="sms-rec s-' + r.status + '"><div class="sms-head"><b>' + (r.name ? escHtml(r.no + ' ' + r.name) : '시험 발송') + '</b> · ' + (r.name ? escHtml(r.who) : escHtml(r.to))
+          + ' <span class="sms-st">' + SMS_STATUS_KO[r.status] + (r.status === 'pending' && r.tries ? ' (다시 시도 ' + r.tries + '회)' : '') + '</span>'
+          + '<span class="sms-time">' + fmtT(r.sentAt || r.createdAt) + '</span>'
+          + (r.status === 'pending' ? '<button class="pt-cancel" onclick="smsCancel(' + r.id + ')">취소</button>' : '') + '</div>'
+          + '<div class="sms-body">' + escHtml(r.body).replace(/\n/g, '<br>') + '</div>'
+          + (r.error && r.status !== 'sent' ? '<div class="sms-err">' + escHtml(r.error) + '</div>' : '') + '</div>';
+      }).join('') : '<div class="tc-empty">아직 문자 기록이 없습니다</div>')
+    + '<div class="mbtns"><button class="mc" onclick="closeMov(\'smsMov\')">닫기</button></div>';
+}
+function smsRetry(){ api('POST', '/api/sms/retry').then(function(r){ showToast('다시 보낼 ' + r.count + '건을 대기열에 넣었습니다.'); return loadSmsStatus(false); }).catch(apiFail); }
+function smsCancel(id){
+  if(!confirm('이 문자를 보내지 않을까요?')) return;
+  api('POST', '/api/sms/' + id + '/cancel').then(function(){ return loadSmsStatus(false); }).catch(apiFail);
+}
+document.addEventListener('DOMContentLoaded', function(){
+  var prevShow = showTab;
+  showTab = function(n){ prevShow(n); if(n === 'settings') loadSmsStatus(true); };
+  var prevRender = renderAll;
+  renderAll = function(b){
+    prevRender(b);
+    if(ROLE_RANK[META.role] < 2){ document.getElementById('smsMov').classList.remove('show'); return; }
+    var active = document.querySelector('.screen.active');
+    if(active && active.id === 'screen-settings') loadSmsStatus(false);
+  };
+});

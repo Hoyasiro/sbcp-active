@@ -10,14 +10,15 @@ import { kvGet, kvSet, tx } from './db.js';
 import { parseCookies, clientIp, sendJson, readJson, serveStatic, HttpError } from './http.js';
 import { snapshot } from './backup.js';
 import { createPoints } from './points.js';
+import { createSms } from './sms.js';
 import { today, nowHM, now, fmtDate, fmtHM, isDate, isHM } from './time.js';
 
-export const APP_VERSION = 'SBCP NAS 0.2';
+export const APP_VERSION = 'SBCP NAS 0.3';
 const UNDO_MS = 8000;   // 화면의 6초 취소 버튼 + 여유
 const RANK = { public: 0, teacher: 1, admin: 2 };
 const DEF_SETTINGS = { academyName: '삼성영어 셀레나', phone: '' };
 
-export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
+export function createApp({ db, auth, dataDir, publicDir, log = console.log, smsSend, startWorkers = true }) {
   // ----- 변경 알림 (다른 기기 화면을 바로 새로 그리게) -----
   let version = 1;
   const listeners = new Set();
@@ -30,6 +31,9 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
 
   const undo = new Map();   // 토큰 → { sid, date, kind, exp }
   const points = createPoints(db, { changed: () => changed(), log });
+  const sms = createSms(db, { points, changed: () => changed(), log, ...(smsSend ? { send: smsSend } : {}),
+    academyName: () => Object.assign({}, DEF_SETTINGS, kvGet(db, 'settings', {})).academyName });
+  if (startWorkers) sms.start();
 
   // ----- 데이터 → 화면용 모양 (데스크톱판 DB와 같은 모양) -----
   function studentOut(r, role) {
@@ -58,6 +62,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
       lucky: kvGet(db, 'lucky', {}),
       // 포인트는 선생님 이상만 (학원 화면에는 보여 주지 않는다, 9-5절)
       points: RANK[who.role] >= RANK.teacher ? { summary: points.summary(), config: points.config() } : null,
+      sms: RANK[who.role] >= RANK.admin ? sms.status().counts : null,
       meta: {
         version, role: who.role, desk: who.desk, needsSetup: auth.needsSetup(), appVersion: APP_VERSION,
         serverNow: n.getTime(), serverDate: fmtDate(n), serverTime: fmtHM(n),
@@ -86,6 +91,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     } else {
       return { result: 'done', student: studentOut(s, 'public'), date: td, record: { inTime: rec.in_time, outTime: rec.out_time } };
     }
+    sms.onAttend(s.id, result, td, t);   // 10초 뒤 확정되면 학부모 문자
     const token = crypto.randomBytes(12).toString('base64url');
     undo.set(token, { sid: s.id, date: td, kind: result, exp: Date.now() + UNDO_MS });
     for (const [k, u] of undo) if (u.exp < Date.now()) undo.delete(k);
@@ -366,6 +372,13 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
         return res.end(body);
       }
 
+      // ----- 자동 문자 (원장님) -----
+      if (m('GET', /^\/api\/sms$/)) { need(who, 'admin'); return sendJson(res, 200, sms.status()); }
+      if (m('PUT', /^\/api\/sms\/config$/)) { need(who, 'admin'); return sendJson(res, 200, sms.saveConfig(await readJson(req))); }
+      if (m('POST', /^\/api\/sms\/test$/)) { need(who, 'admin'); return sendJson(res, 200, await sms.testSend(await readJson(req))); }
+      if (m('POST', /^\/api\/sms\/retry$/)) { need(who, 'admin'); return sendJson(res, 200, sms.retryFailed()); }
+      if ((r = m('POST', /^\/api\/sms\/(\d+)\/cancel$/))) { need(who, 'admin'); return sendJson(res, 200, sms.cancelOne(Number(r[1]))); }
+
       if (m('GET', /^\/api\/backup$/)) {
         need(who, 'admin');
         const body = JSON.stringify(exportBackup());
@@ -386,11 +399,12 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
   }
 
   function close() {
+    sms.stop();
     clearInterval(heartbeat);
     for (const res of listeners) { try { res.end(); } catch {} }
     listeners.clear();
   }
 
-  return { handle, close, points };
+  return { handle, close, points, sms };
 }
 

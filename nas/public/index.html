@@ -351,6 +351,22 @@
               <p class="holiday-desc">🤖 지난주 리포트 AI 생성은 다음 업데이트에서 NAS가 맡습니다. AI 키도 그때 이곳에서 등록합니다.</p>
             </div>
             <div class="set-group">
+              <div class="set-title">📱 학부모 자동 문자</div>
+              <div class="key-status" id="smsStatus">불러오는 중…</div>
+              <p class="holiday-desc">등원·하원 10초 뒤(학생 취소 시간이 지나면) <b>원장님 폰</b>으로 학부모에게 문자를 보냅니다. 원장님 폰에 문자 발송 앱을 설치한 뒤 아래 칸을 채웁니다.</p>
+              <label class="sms-on"><input type="checkbox" id="smsEnabled"> 자동 문자 켜기</label>
+              <div class="frow"><label>발송 앱 주소</label><input type="text" id="smsUrl" placeholder="http://192.168.219.○○:8080" autocomplete="off"></div>
+              <div class="frow"><label>발송 앱 아이디</label><input type="text" id="smsUser" autocomplete="off"></div>
+              <div class="frow"><label>발송 앱 비밀번호</label><input type="password" id="smsPw" placeholder="바꿀 때만 입력" autocomplete="new-password"></div>
+              <button class="save-btn set-save" onclick="saveSmsConfig()">문자 설정 저장</button>
+              <div class="holiday-add sms-test">
+                <input type="text" id="smsTestTo" placeholder="시험 문자 받을 번호" inputmode="numeric" oninput="fmtPhone(this)">
+                <button class="holiday-btn" onclick="smsTest()">시험 발송</button>
+              </div>
+              <div class="key-actions"><button class="holiday-fixed-btn" onclick="openSmsLog()">보낸 문자 · 대기 문자 보기</button></div>
+            </div>
+
+            <div class="set-group">
               <div class="set-title">⭐ 포인트 설정</div>
               <p class="holiday-desc" id="ptCfgSummary">매점 물건, 상점·벌점 이유 버튼, 선생님 이름, 자동 상점, 하루 한도를 정합니다.</p>
               <div class="key-actions"><button class="holiday-fixed-btn" onclick="openPtConfig()">포인트 설정 열기</button></div>
@@ -446,6 +462,10 @@
 
 <div class="mov" id="ptMov" onclick="if(event.target===this)closeGive()">
   <div class="msheet tc-sheet pt-sheet" id="ptSheet"></div>
+</div>
+
+<div class="mov" id="smsMov" onclick="if(event.target===this)closeMov('smsMov')">
+  <div class="msheet pt-cfg-sheet" id="smsSheet"></div>
 </div>
 
 <div class="mov" id="ptCfgMov">
