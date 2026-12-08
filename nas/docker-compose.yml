@@ -1,0 +1,12 @@
+# NAS의 Docker 앱(프로젝트)에서 이 파일로 실행합니다.
+services:
+  sbcp:
+    build: .
+    container_name: sbcp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=Asia/Seoul
+    volumes:
+      - ./data:/data

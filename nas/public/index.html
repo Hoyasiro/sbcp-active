@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_2.0</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+
+</head>
+<body>
+<button class="menu-btn" id="menuBtn" title="메뉴 열기" aria-label="메뉴 열기">☰</button>
+<div id="app">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <nav class="sidebar">
+    <div class="side-brand">
+      <span class="brand-sub">Samsung English</span>
+      <span class="brand-name">Selena<span>.</span></span>
+    </div>
+    <div class="side-menu">
+      <button class="side-item active" id="tab-home" onclick="goTab('home')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M9 21V12h6v9"/></svg>출결 데스크
+      </button>
+      <button class="side-item" id="tab-students" onclick="goTab('students')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>학생 관리
+      </button>
+      <button class="side-item" id="tab-data" onclick="goTab('data')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>데이터 관리
+      </button>
+      <button class="side-item" id="tab-report" onclick="goTab('report')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>주간 리포트
+      </button>
+      <button class="side-item" id="tab-settings" onclick="goTab('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>설정
+      </button>
+    </div>
+    <button class="side-item lock-item" id="lockBadge" onclick="lockBadgeClick()">🔒 잠김</button>
+    <div class="side-footer">
+      NAS Edition
+    </div>
+  </nav>
+
+  <main class="main-content">
+    
+    <div class="screen active" id="screen-home">
+      <div class="home-main">
+      <div class="page-header">
+        <div>
+          <div class="page-title">출결 데스크</div>
+          <div class="page-sub">학생 번호를 입력하여 등/하원을 처리합니다.</div>
+        </div>
+        <div class="header-right">
+          <div class="lucky-board" id="luckyBoard" hidden>
+            <div class="lb-head">
+              <span class="lb-title">🎁 오늘의 CU 2천원권 당첨자</span>
+              <span class="lb-count" id="luckyBoardCount"></span>
+              <button type="button" class="lb-print" onclick="printLuckyPoster()">🖨 명단 인쇄</button>
+            </div>
+            <div class="lb-slots" id="luckyBoardSlots"></div>
+          </div>
+          <div class="date-chip" id="dateChip"></div>
+        </div>
+      </div>
+      
+      <div class="home-grid">
+        <div class="input-area">
+          <div class="input-left">
+            <div class="attend-icon">📖</div>
+            <div class="attend-text">
+              <h3>등/하원 체크</h3>
+              <p>번호 2자리 입력 → 1회: 등원 · 2회: 하원</p>
+            </div>
+          </div>
+          <div class="input-center">
+            <input type="text" class="num-input" id="numInput" placeholder="00" maxlength="2" inputmode="numeric" autocomplete="off">
+            <div class="input-hint">두 자리 입력 시 자동 처리 (Enter 지원)</div>
+          </div>
+          <div class="result-wrapper">
+            <div class="result-box" id="resultBox">
+              <div class="result-icon" id="resultIcon"></div>
+              <div><div class="result-text" id="resultText"></div><div class="result-sub" id="resultSub"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="list-container today-container">
+          <div class="list-header">
+            <div class="list-title">오늘 출결 현황</div>
+            <div class="stat-pills" id="statPills"></div>
+          </div>
+          <div class="list-scroll">
+            <div class="recent-list" id="recentList"></div>
+          </div>
+        </div>
+
+        <div class="list-container">
+          <div class="list-header">
+            <div class="list-title">출결 랭킹 TOP 3</div>
+            <span id="rankMonthLabel" style="font-size:13px;color:var(--text2);font-weight:700;"></span>
+          </div>
+          <div class="list-scroll">
+            <div class="rank3-group" id="rank3Group"></div>
+          </div>
+        </div>
+
+        <div class="list-container board-container">
+          <div class="list-header">
+            <div class="list-title">지난주 리포트</div>
+            <div class="board-nav" id="boardNav">
+              <button class="bn-btn" id="boardPrevBtn" title="이전 친구" aria-label="이전">&lsaquo;</button>
+              <div class="board-dots" id="boardDots"></div>
+              <button class="bn-btn" id="boardNextBtn" title="다음 친구" aria-label="다음">&rsaquo;</button>
+              <button class="bn-btn bn-play" id="boardPlayBtn" title="잠시 멈춤" aria-label="잠시 멈춤">❚❚</button>
+            </div>
+            <select class="board-select" id="boardSelect" aria-label="친구 선택"></select>
+          </div>
+          <div class="board-stack" id="boardCard"></div>
+        </div>
+      </div>
+      </div>
+
+      <aside class="list-container roster-panel" id="rosterPanel">
+        <div class="list-header">
+          <div class="list-title">원생 명단</div>
+          <span class="roster-count" id="rosterCount"></span>
+        </div>
+        <div class="roster-list" id="rosterList"></div>
+      </aside>
+    </div>
+
+    <div class="screen" id="screen-students">
+      <div class="page-header">
+        <div>
+          <div class="page-title">학생 관리</div>
+          <div class="page-sub">학원에 등록된 원생 정보를 관리합니다.</div>
+        </div>
+      </div>
+      <div class="content-card">
+        <div class="stu-header-actions">
+          <div style="font-size:16px; font-weight:800; color:var(--navy);">
+            등록된 학생 <span style="color:var(--pink); margin-left:4px;" id="stuCount">0명</span>
+          </div>
+          <button class="add-btn" onclick="openAdd()">+ 학생 추가</button>
+        </div>
+        <div class="stu-scroll">
+          <div class="stu-grid" id="stuList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-data">
+      <div class="page-header">
+        <div>
+          <div class="page-title">데이터 관리</div>
+          <div class="page-sub">데이터를 백업하거나 엑셀(CSV)로 추출합니다.</div>
+        </div>
+      </div>
+      <div class="content-card" style="overflow-y:auto; padding-right:10px;">
+        <div class="data-grid">
+          <div class="data-section">
+            <div class="data-section-title">📊 엑셀 다운로드 (열람/인쇄용)</div>
+            <div class="dl-group">
+              <button class="dl-btn dl-att" onclick="dlAttendance()">
+                <span class="dl-icon">📅</span>
+                <span class="dl-info"><span class="dl-title">출결 기록 (월별)</span><span class="dl-desc">이번 달 전체 등·하원 시간 포함</span></span>
+              </button>
+              <button class="dl-btn dl-stu" onclick="dlStudents()">
+                <span class="dl-icon">👥</span>
+                <span class="dl-info"><span class="dl-title">학생 명단</span><span class="dl-desc">등록번호·이름·레벨 전체</span></span>
+              </button>
+              <button class="dl-btn dl-rank" onclick="dlRanking()">
+                <span class="dl-icon">🏆</span>
+                <span class="dl-info"><span class="dl-title">출결 랭킹 데이터</span><span class="dl-desc">당월 출결일수·체류시간·연속출석 기록 전체</span></span>
+              </button>
+            </div>
+            <div style="font-size:12px; color:var(--text2); margin-top:16px; line-height:1.5;">
+              • CSV 파일은 엑셀(Excel)에서 바로 열 수 있습니다.<br>
+              • 한글 깨짐 방지(UTF-8 BOM)가 적용되어 있습니다.
+            </div>
+          </div>
+
+          <div class="data-section">
+            <div class="data-section-title">💾 데이터 백업 및 복구</div>
+            <div class="backup-info" id="backupInfo"></div>
+            <div class="dl-group">
+              <button class="dl-btn dl-backup" onclick="exportBackup()">
+                <span class="dl-icon">⬇️</span>
+                <span class="dl-info"><span class="dl-title">전체 데이터 백업 (내보내기)</span><span class="dl-desc">학생·출결·지난주 리포트를 JSON 파일로 저장 (주 1회 이상 권장)</span></span>
+              </button>
+              
+              <div class="upload-box">
+                <label class="upload-label">
+                  <span class="upload-icon">⬆️</span>
+                  <span>백업 파일 불러오기 (복구)</span>
+                  <input type="file" id="backupFileInput" accept=".json" onchange="importBackup(event)">
+                </label>
+                <div class="upload-hint">
+                  백업해둔 <b>acad_backup_날짜.json</b> 파일을 선택하세요.<br>
+                  <span style="color:var(--pink);">주의: 기존 데이터는 덮어쓰기 됩니다!</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="data-section" id="luckyDataSection" hidden>
+            <div class="data-section-title">🎁 11월 출결 이벤트 당첨자</div>
+            <div class="dl-group">
+              <button class="dl-btn dl-backup" onclick="printLuckyPoster()">
+                <span class="dl-icon">🖨</span>
+                <span class="dl-info"><span class="dl-title">당첨자 명단 인쇄 (게시용 A4)</span><span class="dl-desc">11/30 등원해서 공개된 당첨자 · 인쇄 창에서 PDF 저장도 가능 (12/31까지)</span></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="data-section hist-section">
+            <div class="data-section-title">📝 리포트 발송 이력</div>
+            <p class="holiday-desc">
+              AI가 생성한 리포트가 순서대로 기록됩니다. 항목을 누르면 전문을 볼 수 있습니다.<br>
+              최근 <b>1,000건</b>까지 보관되며, 초과분은 오래된 것부터 자동으로 제외됩니다.
+              화면에는 최근 50건만 표시되며, 전체 기록은 CSV로 내보낼 수 있습니다.
+            </p>
+            <div class="hist-actions">
+              <button class="holiday-btn" id="histDlBtn">CSV 내보내기</button>
+              <button class="hist-clear" id="histClearBtn">전체 삭제</button>
+            </div>
+            <div class="hist-list" id="dataHistoryList"></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-report">
+      <div class="page-header">
+        <div>
+          <div class="page-title">주간 리포트</div>
+          <div class="page-sub">이번 주 출결을 집계하고 AI가 리포트를 작성합니다.</div>
+        </div>
+      </div>
+      <div class="content-card">
+        <div class="report-controls">
+          <div class="rc-row">
+            <label>학생 번호</label>
+            <div class="rc-code">
+              <input type="text" id="reportCode" placeholder="00" maxlength="2" inputmode="numeric" autocomplete="off">
+              <span class="rc-name" id="reportName">번호를 입력하세요</span>
+            </div>
+          </div>
+          <div class="rc-row">
+            <label>리포트 톤</label>
+            <div class="tone-group">
+              <button class="tone-btn active" data-tone="parent">학부모 발송용</button>
+              <button class="tone-btn" data-tone="student">학생 열람용</button>
+            </div>
+          </div>
+          <button class="report-btn" id="reportBtn" style="display:none;">리포트 생성</button>
+        </div>
+
+        <div class="report-stats" id="reportStats"></div>
+        <div class="report-output" id="reportOutput"></div>
+
+        <div class="auto-status" id="autoStatus"></div>
+
+        <div class="hist-recent">
+          <div class="hist-recent-title">최근 생성한 리포트</div>
+          <div class="hist-list" id="reportHistoryList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-settings">
+      <div class="page-header">
+        <div>
+          <div class="page-title">설정</div>
+          <div class="page-sub">학원 기본 정보 및 시스템 환경 설정</div>
+        </div>
+      </div>
+      <div class="content-card settings-card">
+        <div class="settings-wrap">
+          <div class="settings-grid">
+            <div class="set-col">
+            <div class="set-group">
+              <div class="set-title">🏫 학원 정보</div>
+              <div class="frow"><label>학원 이름</label><input type="text" id="cfgName" placeholder="예: 삼성영어 셀레나"></div>
+              <div class="frow"><label>연락처</label><input type="text" id="cfgPhone" placeholder="010-0000-0000" inputmode="numeric" oninput="fmtPhone(this)"></div>
+              <button class="save-btn set-save" onclick="saveSettings()">학원 정보 저장</button>
+            </div>
+
+            <div class="set-group">
+              <div class="set-title">🔐 비밀번호 · 출결 데스크</div>
+              <div class="key-status" id="deskStatus"></div>
+              <p class="holiday-desc">
+                <b>출결 데스크 모드</b>는 복도에 있는 학원 PC용입니다. 이 기기에서는 비밀번호를 기억하지 않고,
+                비밀번호로 연 화면은 5분 동안 쓰지 않거나 출결 화면으로 돌아가면 다시 잠깁니다.
+              </p>
+              <div class="key-actions"><button class="holiday-fixed-btn" id="deskToggleBtn" onclick="toggleDeskMode()">출결 데스크 모드 켜기</button></div>
+              <div class="pw-change">
+                <label>선생님 공용 비밀번호 바꾸기</label>
+                <div class="holiday-add">
+                  <input type="password" id="pwTeacherNew" placeholder="새 비밀번호 (4자 이상)" autocomplete="new-password">
+                  <button class="holiday-btn" onclick="changePassword('teacher')">변경</button>
+                </div>
+                <p class="holiday-desc">바꾸면 <b>모든 선생님 폰에서 다시 입력</b>해야 합니다. 선생님이 그만두거나 폰을 잃어버렸을 때 쓰세요.</p>
+                <label>원장님 비밀번호 바꾸기</label>
+                <div class="holiday-add">
+                  <input type="password" id="pwAdminNew" placeholder="새 비밀번호 (4자 이상)" autocomplete="new-password">
+                  <button class="holiday-btn" onclick="changePassword('admin')">변경</button>
+                </div>
+              </div>
+              <p class="holiday-desc">🤖 지난주 리포트 AI 생성은 다음 업데이트에서 NAS가 맡습니다. AI 키도 그때 이곳에서 등록합니다.</p>
+            </div>
+            </div>
+            <div class="set-col">
+            <div class="set-group">
+              <div class="set-title">🖥️ 화면 설정</div>
+              <div class="ui-row">
+                <span>사이드바 (왼쪽 메뉴)</span>
+                <div class="tone-group" data-ui="sidebar">
+                  <button class="tone-btn" data-v="hidden">숨기기</button>
+                  <button class="tone-btn" data-v="shown">항상 표시</button>
+                </div>
+              </div>
+              <div class="ui-row">
+                <span>시작할 때 전체 화면</span>
+                <div class="tone-group" data-ui="autoFull">
+                  <button class="tone-btn" data-v="on">켜기</button>
+                  <button class="tone-btn" data-v="off">끄기</button>
+                </div>
+              </div>
+              <div class="ui-row">
+                <span>화면 크기 맞춤</span>
+                <select id="uiScaleSelect">
+                  <option value="auto">자동 (권장)</option>
+                  <option value="1.5">150%</option>
+                  <option value="1.25">125%</option>
+                  <option value="1">100%</option>
+                  <option value="0.9">90%</option>
+                  <option value="0.8">80%</option>
+                  <option value="0.7">70%</option>
+                </select>
+              </div>
+              <p class="holiday-desc" id="uiScaleInfo"></p>
+              <p class="holiday-desc">
+                • 사이드바를 숨기면 왼쪽 위 <b>☰</b> 버튼으로 메뉴를 엽니다.<br>
+                • 전체 화면은 설치 시 만든 바로가기로 켜면 바로 적용되고, 그 밖의 경우에는 첫 입력·클릭 때 전환됩니다. 나가기: <b>Esc</b> 또는 <b>F11</b>
+              </p>
+              <button class="holiday-fixed-btn" id="fullToggleBtn">⛶ 지금 전체 화면으로 전환</button>
+            </div>
+
+            <div class="set-group">
+              <div class="set-title">🎨 화면 테마</div>
+              <p class="holiday-desc">
+                어두운 환경에서 눈의 피로를 줄이려면 다크 모드를 사용하세요. 선택한 테마는 저장됩니다.
+              </p>
+              <button class="theme-btn" id="themeBtn">🌙 다크 모드로 전환</button>
+            </div>
+            </div>
+            <div class="set-col">
+            <div class="set-group">
+              <div class="set-title">📅 휴원일 관리</div>
+              <p class="holiday-desc">
+                공휴일·자체 휴강일을 등록하면 출석률 계산에서 제외됩니다.
+              </p>
+              <div class="holiday-add">
+                <input type="date" id="holidayInput">
+                <button class="holiday-btn" id="holidayAddBtn">추가</button>
+              </div>
+              <button class="holiday-fixed-btn" id="holidayFixedBtn">
+                올해 공휴일 한 번에 등록
+              </button>
+              <div class="holiday-list" id="holidayList"></div>
+            </div>
+
+            <div class="set-group">
+              <div class="set-title">🔥 연속 출결 기준 안내</div>
+              <div style="font-size:13px; color:var(--text2); line-height:1.6;">
+                연속 출결은 <b>주말(토·일)과 등록된 휴원일을 제외</b>하고 자동으로 계산됩니다.<br>
+                예) 금요일 출석 후 다음 월요일에 출석하면 연속 출석 유지.<br>
+                예) 수요일이 휴원일이면 화요일 → 목요일 출석도 연속으로 이어집니다.
+              </div>
+            </div>
+            </div>
+          </div>
+          <div class="settings-footer">
+            <div class="app-version-box" id="appVersionBox">
+              ℹ️ 현재 시스템 버전: <b id="appVersionText">-</b>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div class="mov" id="addMov" onclick="if(event.target===this)closeMov('addMov')">
+  <div class="msheet">
+    <div class="mtitle">👤 학생 추가</div>
+    <div class="mform">
+      <div class="f"><label>등록번호 (2자리) *</label><input type="text" id="mNo" placeholder="예: 01" maxlength="2" inputmode="numeric"></div>
+      <div class="f"><label>학생 이름 *</label><input type="text" id="mName" placeholder="홍길동"></div>
+      <div class="f"><label>레벨 (선택)</label><input type="text" id="mLevel" placeholder="예: Lv.3, Phonics 등"></div>
+      <div class="f"><label>엄마 연락처</label><div class="phone-row"><input type="tel" id="mMomPhone" placeholder="010-0000-0000" inputmode="numeric" oninput="fmtPhone(this)"><label class="sms-chk"><input type="checkbox" id="mMomSms" checked> 문자 받기</label></div></div>
+      <div class="f"><label>아빠 연락처</label><div class="phone-row"><input type="tel" id="mDadPhone" placeholder="010-0000-0000" inputmode="numeric" oninput="fmtPhone(this)"><label class="sms-chk"><input type="checkbox" id="mDadSms" checked> 문자 받기</label></div></div>
+    </div>
+    <div class="mbtns"><button class="mc" onclick="closeMov('addMov')">취소</button><button class="mk" onclick="addStu()">등록하기</button></div>
+  </div>
+</div>
+
+<div class="mov" id="editMov" onclick="if(event.target===this)closeMov('editMov')">
+  <div class="msheet">
+    <div class="mtitle">✏️ 학생 정보 수정</div>
+    <div class="mform">
+      <input type="hidden" id="eId">
+      <div class="f"><label>등록번호 (2자리) *</label><input type="text" id="eNo" maxlength="2" inputmode="numeric"></div>
+      <div class="f"><label>학생 이름 *</label><input type="text" id="eName"></div>
+      <div class="f"><label>레벨 (선택)</label><input type="text" id="eLevel"></div>
+      <div class="f"><label>엄마 연락처</label><div class="phone-row"><input type="tel" id="eMomPhone" placeholder="010-0000-0000" inputmode="numeric" oninput="fmtPhone(this)"><label class="sms-chk"><input type="checkbox" id="eMomSms"> 문자 받기</label></div></div>
+      <div class="f"><label>아빠 연락처</label><div class="phone-row"><input type="tel" id="eDadPhone" placeholder="010-0000-0000" inputmode="numeric" oninput="fmtPhone(this)"><label class="sms-chk"><input type="checkbox" id="eDadSms"> 문자 받기</label></div></div>
+    </div>
+    <div class="mbtns"><button class="mc" onclick="closeMov('editMov')">취소</button><button class="mk" onclick="saveEdit()">저장하기</button></div>
+  </div>
+</div>
+
+<div class="mov" id="recordMov" onclick="if(event.target===this)closeMov('recordMov')">
+  <div class="record-card" id="recordCard">
+    <div class="pepero-banner" id="peperoBanner" hidden>
+      <div class="pepero-hearts" aria-hidden="true"><span>♥</span><span>♥</span><span>♥</span><span>♥</span><span>♥</span><span>♥</span></div>
+      <div class="pepero-sticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="pepero-date">11 · 11</div>
+      <div class="pepero-title">Happy <b>빼빼로</b> Day!</div>
+      <div class="pepero-msg">원장님을 찾아가 <b>빼빼로</b>를 받아가요~</div>
+    </div>
+    <div class="lucky-win" id="luckyWinBanner" hidden>
+      <div class="lucky-win-title">🎁 <b>CU 2천원권</b> 당첨!</div>
+      <div class="lucky-win-msg" id="luckyWinMsg"></div>
+    </div>
+    <div class="record-hero">
+      <div class="record-emoji" id="recEmoji">🎉</div>
+      <div class="record-name" id="recName"></div>
+      <div class="record-status" id="recStatus"></div>
+    </div>
+    <div class="record-body">
+      <div class="record-grid">
+        <div class="record-stat">
+          <div class="record-stat-num" id="recMonthCount">0</div>
+          <div class="record-stat-label">이번 달 출결일</div>
+        </div>
+        <div class="record-stat">
+          <div class="record-stat-num" id="recStreak">0</div>
+          <div class="record-stat-label">현재 연속 출결</div>
+        </div>
+        <div class="record-stat">
+          <div class="record-stat-num" id="recBest">0</div>
+          <div class="record-stat-label">최장 연속 기록</div>
+        </div>
+        <div class="record-stat">
+          <div class="record-stat-num" id="recMinutes">0</div>
+          <div class="record-stat-label">당월 체류(분)</div>
+        </div>
+      </div>
+      <div class="record-lastweek" id="recLastWeek"></div>
+      <div class="record-rank-row">
+        <span class="record-rank-label">📅 이번 달 출결 랭킹</span>
+        <span class="record-rank-badge" id="recMonthRank">-</span>
+      </div>
+      <div class="record-rank-row">
+        <span class="record-rank-label">🔥 연속 출결 랭킹</span>
+        <span class="record-rank-badge" id="recStreakRank">-</span>
+      </div>
+      <button class="record-close" onclick="closeMov('recordMov')">확인 (닫기)</button>
+    </div>
+  </div>
+</div>
+
+<canvas class="fx-canvas" id="fxCanvas" aria-hidden="true"></canvas>
+<div class="fx-banner" id="fxBanner" hidden onclick="hideFanfareBanner()">
+  <div class="fx-banner-inner">
+    <div class="fx-banner-title" id="fxTitle"></div>
+    <div class="fx-banner-sub" id="fxSub"></div>
+  </div>
+</div>
+
+<div class="mov" id="lockMov" onclick="if(event.target===this)cancelLock()">
+  <div class="msheet">
+    <div class="mtitle" id="lockTitle">🔒 비밀번호</div>
+    <p class="lock-desc" id="lockDesc"></p>
+    <div class="mform">
+      <div class="f"><input type="password" id="lockPw" placeholder="비밀번호" autocomplete="current-password"></div>
+      <label class="sms-chk lock-remember" id="lockRememberRow"><input type="checkbox" id="lockRemember" checked> 이 기기에서 기억하기 (선생님 폰)</label>
+      <div class="lock-err" id="lockErr"></div>
+    </div>
+    <div class="mbtns"><button class="mc" onclick="cancelLock()">취소</button><button class="mk" id="lockOkBtn" onclick="submitLock()">확인</button></div>
+  </div>
+</div>
+
+<div class="mov" id="setupMov">
+  <div class="msheet">
+    <div class="mtitle">🛠 처음 설치</div>
+    <p class="lock-desc">
+      비밀번호 두 개를 정합니다.<br>
+      <b>설치 코드</b>는 NAS의 Docker 로그, 또는 데이터 폴더의 <code>setup-code.txt</code> 파일에 있습니다.
+    </p>
+    <div class="mform">
+      <div class="f"><label>설치 코드 (6자리)</label><input type="text" id="setupCode" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+      <div class="f"><label>선생님 공용 비밀번호 (선생님 4명이 함께 씀)</label><input type="password" id="setupTeacher" autocomplete="new-password"></div>
+      <div class="f"><label>선생님 비밀번호 한 번 더</label><input type="password" id="setupTeacher2" autocomplete="new-password"></div>
+      <div class="f"><label>원장님 비밀번호 (원장님만)</label><input type="password" id="setupAdmin" autocomplete="new-password"></div>
+      <div class="f"><label>원장님 비밀번호 한 번 더</label><input type="password" id="setupAdmin2" autocomplete="new-password"></div>
+      <div class="lock-err" id="setupErr"></div>
+    </div>
+    <div class="mbtns"><button class="mk" onclick="submitSetup()">설치 완료</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="undo-toast" id="undoToast">
+  <div class="undo-text" id="undoText"></div>
+  <button class="undo-btn" onclick="triggerUndo()">취소하기</button>
+  <div class="undo-timer" id="undoTimerBar"></div>
+</div>
+
+<script src="js/main.js"></script>
+</body>
+</html>

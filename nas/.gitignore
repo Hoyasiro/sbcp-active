@@ -1,0 +1,8 @@
+# 실제 데이터 (학생·학부모 개인정보) — 절대 커밋 금지
+data/
+data-dev/
+*.db
+*.db-wal
+*.db-shm
+setup-code.txt
+node_modules/

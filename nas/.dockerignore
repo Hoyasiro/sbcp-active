@@ -1,0 +1,6 @@
+node_modules
+data
+data-dev
+test
+*.db*
+setup-code.txt

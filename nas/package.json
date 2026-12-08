@@ -1,0 +1,14 @@
+{
+  "name": "sbcp-nas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "삼복출프(SBCP) NAS 버전 — 학원 와이파이 안에서 쓰는 출결 서버",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "SBCP_DATA_DIR=./data-dev PORT=8080 node server/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}
