@@ -44,8 +44,22 @@ function localDate(d) { return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(
 function localTime(d) { return `${p2(d.getHours())}:${p2(d.getMinutes())}`; }
 function stamp(d) { return `${localDate(d).replace(/-/g, '')}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`; }
 
+// 비밀번호를 잊었을 때 (설계서 3-3): NAS 데이터 폴더에 RESET_PASSWORDS 라는 빈 파일을 넣고 프로그램을 다시 시작하면
+// 두 비밀번호와 모든 접속만 지우고 "처음 설정" 화면이 다시 나온다. 출결·포인트 데이터는 그대로다.
+// NAS 파일에 손댈 수 있는 사람(NAS 관리자)만 할 수 있다. 처리한 뒤 파일 이름을 바꿔 두어 다시 지우지 않는다.
+const RESET_FILE = 'RESET_PASSWORDS';
+function resetPasswordsIfAsked(db, dataDir) {
+  const flag = path.join(dataDir, RESET_FILE);
+  if (!fs.existsSync(flag)) return false;
+  db.exec('DELETE FROM passwords; DELETE FROM sessions;');
+  fs.renameSync(flag, path.join(dataDir, `${RESET_FILE}.done-${Date.now()}`));
+  console.log('비밀번호를 초기화했습니다. 처음 설정 화면에서 새로 정해 주세요.');
+  return true;
+}
+
 function createApp({ dataDir, staticDir, now = () => new Date(), authOpts = {}, backupKeepDays = 30, smsFetch }) {
   const { db } = open(dataDir);
+  resetPasswordsIfAsked(db, dataDir);
   const store = new Store(db);
   const points = new Points(db, store);
   store.points = points;

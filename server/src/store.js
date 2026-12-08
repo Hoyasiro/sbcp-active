@@ -205,8 +205,11 @@ class Store {
     const holidays = Array.isArray(obj.holidays) ? obj.holidays.filter((d) => typeof d === 'string' && DATE_RE.test(d)) : [];
     tx(this.db, () => {
       this.db.exec('DELETE FROM attendance; DELETE FROM students; DELETE FROM holidays;');
-      const insS = this.db.prepare('INSERT INTO students(id, no, name, level) VALUES (?, ?, ?, ?)');
-      for (const s of students) insS.run(s.id, s.no, s.name, s.level);
+      const insS = this.db.prepare(
+        'INSERT INTO students(id, no, name, level, mom_phone, mom_sms, dad_phone, dad_sms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      // NAS 백업에는 학부모 연락처가 들어 있고, 학원 PC 백업에는 없다
+      for (const s of students) insS.run(s.id, s.no, s.name, s.level, s.momPhone || '', s.momSms ? 1 : 0, s.dadPhone || '', s.dadSms ? 1 : 0);
       for (const r of rows) this.q.attendanceInsert.run(...r);
       const insH = this.db.prepare('INSERT OR IGNORE INTO holidays(date) VALUES (?)');
       for (const d of holidays) insH.run(d);
@@ -222,7 +225,7 @@ class Store {
 
   // 지금 프로그램과 같은 모양의 백업 파일 (NAS → 학원 PC로 되돌릴 때도 쓸 수 있게)
   exportBackup(appVersion, backupAt) {
-    const st = this.state();
+    const st = this.state({ withContacts: true });   // 원장님만 받는 파일이라 학부모 연락처도 넣는다
     return {
       students: st.students, attendance: st.attendance, stats: {}, holidays: st.holidays,
       settings: st.settings, weekly: st.weekly, lucky: st.lucky, backupAt, appVersion,

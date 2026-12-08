@@ -886,6 +886,21 @@ function dlRanking(){
 
 // ===== 데이터 관리 (JSON 백업 / 복구) =====
 function exportBackup() {
+  if(window.NAS){
+    // NAS 버전: 서버가 만든 전체 백업(포인트 기록·학부모 연락처 포함)을 받는다. 형식은 학원 PC 백업과 같다
+    NAS.request('GET', '/api/backup').then(function(data){
+      var blob = new Blob([JSON.stringify(data)], {type: "application/json;charset=utf-8;"});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = "acad_backup_" + today() + ".json";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch(e){}
+      renderBackupInfo();
+      showToast('💾 데이터 백업 파일이 다운로드되었습니다. (포인트·연락처 포함)');
+    }).catch(function(e){ showToast('⚠️ ' + e.message); });
+    return;
+  }
   // 백업 시각·버전을 함께 넣어 두면 복구할 때 "어느 시점 파일인지" 확인할 수 있다
   var out = Object.assign({}, DB, { backupAt: fmtDate(new Date()) + ' ' + nowT(), appVersion: APP_VERSION });
   var blob = new Blob([JSON.stringify(out)], {type: "application/json;charset=utf-8;"});

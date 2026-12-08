@@ -347,3 +347,43 @@ test('학부모 연락처: 원장님이 저장, 선생님은 보고, 학생 화�
     assert.equal(st.level, 'Lv.9');
   } finally { await s.close(); }
 });
+
+test('비밀번호를 잊었을 때: 데이터 폴더에 RESET_PASSWORDS 파일 → 다시 시작하면 처음 설정, 데이터는 그대로', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbcp-reset-'));
+  try {
+    let app = createApp({ dataDir, staticDir: STATIC });
+    app.auth.setup('tttt', 'oooo');
+    app.store.importBackup(BACKUP);
+    app.close();
+    fs.writeFileSync(path.join(dataDir, 'RESET_PASSWORDS'), '');
+    app = createApp({ dataDir, staticDir: STATIC });
+    assert.equal(app.auth.needsSetup(), true);
+    assert.equal(app.store.students().length, 2, '출결 데이터는 남는다');
+    assert.equal(fs.existsSync(path.join(dataDir, 'RESET_PASSWORDS')), false, '한 번만 처리');
+    app.auth.setup('new-t', 'new-o');
+    app.close();
+    app = createApp({ dataDir, staticDir: STATIC });
+    assert.equal(app.auth.needsSetup(), false, '다시 시작해도 또 지우지 않는다');
+    app.close();
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
+
+test('NAS 백업 파일: 학부모 연락처까지 담고, 다시 불러오면 그대로 돌아온다', async () => {
+  const s = await start();
+  try {
+    const owner = await setupWithData(s);
+    const st = (await owner.call('GET', '/api/state')).body.students;
+    await owner.call('PUT', '/api/collections/students', { data: st.map((x) => (x.no === '02' ? { ...x, momPhone: '01022223333', momSms: true, dadPhone: '01044445555', dadSms: false } : x)) });
+    const bk = (await owner.call('GET', '/api/backup')).body;
+    const b02 = bk.students.find((x) => x.no === '02');
+    assert.equal(b02.momPhone, '01022223333');
+    assert.equal(b02.dadSms, false);
+    await owner.call('POST', '/api/import', { backup: { ...BACKUP } });   // 연락처 없는 학원 PC 백업
+    assert.equal((await owner.call('GET', '/api/state')).body.students.find((x) => x.no === '02').momPhone, '');
+    await owner.call('POST', '/api/import', { backup: bk });              // NAS 백업으로 복구
+    const back = (await owner.call('GET', '/api/state')).body.students.find((x) => x.no === '02');
+    assert.equal(back.momPhone, '01022223333');
+    assert.equal(back.momSms, true);
+    assert.equal(back.dadPhone, '01044445555');
+  } finally { await s.close(); }
+});
