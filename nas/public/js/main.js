@@ -45,6 +45,7 @@ function applyState(st){
   DB.settings   = Object.assign({}, DEF_SETTINGS, st.settings || {});
   DB.weekly     = st.weekly || {};
   DB.lucky      = st.lucky || {};
+  DB.points     = st.points || null;   // 선생님 이상일 때만 온다 {summary, config}
   DB.stats      = {};
   ensureWeekly();
   META = st.meta || META;
@@ -291,6 +292,7 @@ function processAttend(no){
       renderRecent(); renderRank3Group();
       showUndoToast(s.name+' 학생 등원 완료', undoAction);
       openRecordPopup(s.id, isNewBest, null);
+      showRecordPoints(r.point);
     } else {
       var stayMin = timeDiffMinutes(r.record.inTime, r.record.outTime);
       showResult('checkout', s.name+' 하원 처리됨', '오늘 학습 시간: '+stayMin+'분');
@@ -831,7 +833,7 @@ function saveEdit(){
   }).catch(apiFail);
 }
 function delStu(id){
-  if(!confirm('삭제하시겠습니까? 출결 및 랭킹 기록도 모두 삭제됩니다.'))return;
+  if(!confirm('삭제하시겠습니까? 출결·랭킹 기록과 포인트 기록도 모두 삭제됩니다.'))return;
   api('DELETE', '/api/students/'+id).then(function(){
     return loadState();
   }).then(function(){
@@ -2712,9 +2714,12 @@ function renderTeacher(){
   list.innerHTML = rows.map(function(s){
     var st = tcStatus(s.id, date);
     var times = st.r ? (st.r.inTime + ' → ' + (st.r.outTime || '수업 중')) : '';
-    return '<button class="tc-row ' + st.key + '" onclick="openTcStudent(' + s.id + ')">'
+    var sel = _tcMulti && _tcSel[s.id];
+    return '<button class="tc-row ' + st.key + (sel ? ' sel' : '') + '" onclick="tcRowClick(' + s.id + ')">'
+      + (_tcMulti ? '<span class="tc-check">' + (sel ? '☑' : '☐') + '</span>' : '')
       + '<span class="stu-badge">' + escHtml(s.no) + '</span>'
       + '<span class="tc-name">' + escHtml(s.name) + '<small>' + (times || '&nbsp;') + '</small></span>'
+      + (ptOn() ? '<span class="tc-pt' + (ptBal(s.id) < 0 ? ' neg' : '') + '">' + fmtPt(ptBal(s.id)) + '<small>P</small></span>' : '')
       + '<span class="tc-state">' + escHtml(st.key === 'none' ? '미등원' : (st.key === 'in' ? '등원' : '하원')) + '</span>'
       + '</button>';
   }).join('');
@@ -2754,12 +2759,19 @@ function renderTcSheet(){
   sheet.innerHTML =
       '<div class="tc-head"><span class="stu-badge">' + escHtml(s.no) + '</span><div><div class="mtitle">' + escHtml(s.name) + '</div>'
     + '<div class="tc-sub">' + (s.level ? 'Lv ' + escHtml(s.level) + ' · ' : '') + (date === today() ? '오늘 ' : date.slice(5).replace('-','/') + ' ') + escHtml(st.label) + '</div></div></div>'
+    + (ptOn() ? '<div class="pt-box"><div class="pt-bal"><span>현재 포인트</span><b class="' + (ptBal(s.id) < 0 ? 'neg' : '') + '">' + fmtPt(ptBal(s.id)) + '</b>'
+        + '<small>누적 상점 ' + fmtPt(ptMerit(s.id)) + '</small></div>'
+        + '<div class="pt-actions"><button class="tc-btn merit" onclick="openGive(\'merit\', [' + s.id + '])">⭐ 상점</button>'
+        + '<button class="tc-btn demerit" onclick="openGive(\'demerit\', [' + s.id + '])">⚠️ 벌점</button>'
+        + '<button class="tc-btn spend" onclick="openGive(\'spend\', [' + s.id + '])">🛒 매점</button></div></div>' : '')
     + '<div class="tc-sec">학부모 연락</div>'
     + tcContactRow('엄마', s.momPhone, s.momSms) + tcContactRow('아빠', s.dadPhone, s.dadSms)
     + '<div class="tc-note">전화·문자는 이 폰의 번호로 연결됩니다.</div>'
     + '<div class="tc-sec">출결 기록 · ' + Number(ym.slice(5)) + '월 출석 ' + ((stat && stat.monthly[ym]) || 0) + '일 · 🔥 연속 ' + liveStreak(s.id) + '일</div>'
     + hist
+    + (ptOn() ? '<div class="tc-sec">포인트 기록</div><div id="tcPtHist" class="pt-hist"><div class="tc-empty">불러오는 중…</div></div>' : '')
     + '<div class="mbtns"><button class="mc" onclick="closeMov(\'tcMov\')">닫기</button></div>';
+  if(ptOn()) loadPtHistory(s.id);
 }
 
 document.addEventListener('DOMContentLoaded', function(){
@@ -2771,6 +2783,7 @@ document.addEventListener('DOMContentLoaded', function(){
       document.getElementById('screen-teacher').classList.add('active');
       document.getElementById('tab-teacher').classList.add('active');
       document.getElementById('tcDate').value = today();
+      renderTcWho();
       renderTeacher();
       return;
     }
@@ -2788,7 +2801,370 @@ document.addEventListener('DOMContentLoaded', function(){
     // 잠기면 연락처 창을 닫는다
     if(ROLE_RANK[META.role] < 1) document.getElementById('tcMov').classList.remove('show');
     var active = document.querySelector('.screen.active');
-    if(active && active.id === 'screen-teacher') renderTeacher();
+    if(active && active.id === 'screen-teacher'){ renderTcWho(); renderTeacher(); }
     if(document.getElementById('tcMov').classList.contains('show')) renderTcSheet();
+  };
+});
+
+// ===== 포인트 (설계서 9절) =====
+// 잔액은 서버가 기록에서 계산해 준다 (DB.points.summary). 학원 화면(비밀번호 없음)에는 오지 않는다.
+var PT_TEACHER_KEY = 'sbcp-pt-teacher';
+var KIND_KO = { merit:'상점', demerit:'벌점', spend:'매점' };
+function ptOn(){ return !!(DB.points && DB.points.config); }
+function ptCfg(){ return DB.points.config; }
+function ptBal(sid){ var x = DB.points && DB.points.summary[sid]; return x ? x.balance : 0; }
+function ptMerit(sid){ var x = DB.points && DB.points.summary[sid]; return x ? x.merit : 0; }
+function fmtPt(n){ n = Number(n) || 0; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('ko-KR'); }
+function fmtSigned(n){ return (n > 0 ? '+' : '') + fmtPt(n); }
+function ptTeachers(){ return ptCfg().teachers.filter(function(t){ return !t.hidden; }); }
+// 선생님 폰은 고른 이름을 기억한다. 학원 PC(데스크)는 매번 고른다.
+function ptMyTeacher(){
+  if(META.desk || !ptOn()) return '';
+  var n = localStorage.getItem(PT_TEACHER_KEY) || '';
+  return ptTeachers().some(function(t){ return t.name === n; }) ? n : '';
+}
+function setMyTeacher(n){ if(!META.desk) localStorage.setItem(PT_TEACHER_KEY, n); renderTcWho(); }
+function renderTcWho(){
+  var b = document.getElementById('tcWho'), m = document.getElementById('tcMultiBtn');
+  if(!b) return;
+  b.hidden = !ptOn() || META.desk;
+  m.hidden = !ptOn();
+  if(ptOn()) b.textContent = '👤 ' + (ptMyTeacher() || '선생님 고르기') + ' ▾';
+}
+
+// 등원 팝업: 학생 본인이 자기 포인트를 잠깐 본다
+function showRecordPoints(pt){
+  var el = document.getElementById('recPoints');
+  if(!el) return;
+  if(!pt){ el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = (pt.added ? '<b>+' + fmtPt(pt.added) + '</b> · ' : '') + '현재 포인트 <b>' + fmtPt(pt.balance) + '</b>점';
+}
+
+// ----- 여러 명 고르기 -----
+var _tcMulti = false, _tcSel = {};
+function toggleTcMulti(on){
+  _tcMulti = on === undefined ? !_tcMulti : on;
+  _tcSel = {};
+  document.getElementById('tcMultiBtn').classList.toggle('on', _tcMulti);
+  renderTcBar(); renderTeacher();
+}
+function tcRowClick(id){
+  if(!_tcMulti) return openTcStudent(id);
+  if(_tcSel[id]) delete _tcSel[id]; else _tcSel[id] = true;
+  renderTcBar(); renderTeacher();
+}
+function tcSelectedIds(){ return Object.keys(_tcSel).map(Number); }
+function tcSelectAll(){
+  // 지금 화면에 보이는 학생(거르기·검색 결과)만
+  document.querySelectorAll('#tcList .tc-row').forEach(function(el){
+    var m = /tcRowClick\((\d+)\)/.exec(el.getAttribute('onclick')); if(m) _tcSel[m[1]] = true;
+  });
+  renderTcBar(); renderTeacher();
+}
+function renderTcBar(){
+  var bar = document.getElementById('tcBar');
+  bar.hidden = !_tcMulti;
+  document.getElementById('tcBarCount').textContent = tcSelectedIds().length + '명 선택';
+}
+
+// ----- 선생님 이름 고르기 -----
+var _pickResolve = null;
+function pickTeacher(force){
+  return new Promise(function(resolve){
+    var mine = ptMyTeacher();
+    if(mine && !force){ resolve(mine); return; }
+    _pickResolve = resolve;
+    _give = null;
+    document.getElementById('ptSheet').innerHTML = '<div class="mtitle">👤 누구신가요?</div>'
+      + '<div class="pt-teachers">' + ptTeachers().map(function(t){
+          return '<button class="pt-chip' + (t.name === mine ? ' on' : '') + '" data-t="' + escHtml(t.name) + '" onclick="pickTeacherDone(this.dataset.t)">' + escHtml(t.name) + '</button>';
+        }).join('') + '</div>'
+      + (META.desk ? '<div class="tc-note">학원 PC에서는 매번 고릅니다.</div>' : '<div class="tc-note">이 폰에서 기억합니다. 위쪽 이름을 눌러 바꿀 수 있어요.</div>')
+      + '<div class="mbtns"><button class="mc" onclick="closeGive()">닫기</button></div>';
+    document.getElementById('ptMov').classList.add('show');
+  });
+}
+function pickTeacherDone(name){
+  setMyTeacher(name);
+  document.getElementById('ptMov').classList.remove('show');
+  var r = _pickResolve; _pickResolve = null;
+  if(r) r(name);
+}
+
+// ----- 상점·벌점·매점 창 -----
+var _give = null;   // { kind, ids, teacher, reasonId, itemId }
+function openGive(kind, ids){
+  if(!ptOn()) return;
+  if(!ids || !ids.length){ showToast('학생을 먼저 골라 주세요.'); return; }
+  _give = { kind: kind, ids: ids, teacher: ptMyTeacher(), reasonId: null, itemId: null };
+  renderGive();
+  document.getElementById('ptMov').classList.add('show');
+}
+function closeGive(){
+  document.getElementById('ptMov').classList.remove('show');
+  _give = null;
+  if(_pickResolve){ var r = _pickResolve; _pickResolve = null; r(''); }
+}
+function giveNames(){
+  var names = _give.ids.map(function(id){ var s = DB.students.find(function(x){ return x.id === id; }); return s ? s.name : '?'; });
+  return names.length <= 3 ? names.join(', ') : names.slice(0, 3).join(', ') + ' 외 ' + (names.length - 3) + '명';
+}
+function renderGive(){
+  var g = _give, cfg = ptCfg();
+  var title = { merit:'⭐ 상점 주기', demerit:'⚠️ 벌점', spend:'🛒 매점 교환' }[g.kind];
+  var h = '<div class="mtitle">' + title + '</div><div class="tc-sub pt-who">' + escHtml(giveNames())
+    + (g.kind === 'spend' ? ' · 현재 <b>' + fmtPt(ptBal(g.ids[0])) + '</b>점' : '') + '</div>';
+  h += '<div class="tc-sec">선생님</div><div class="pt-teachers">' + ptTeachers().map(function(t){
+    return '<button class="pt-chip' + (g.teacher === t.name ? ' on' : '') + '" data-t="' + escHtml(t.name) + '" onclick="giveTeacher(this.dataset.t)">' + escHtml(t.name) + '</button>';
+  }).join('') + '</div>';
+  if(g.kind === 'spend'){
+    var bal = ptBal(g.ids[0]);
+    var items = cfg.items.filter(function(i){ return !i.hidden; });
+    h += '<div class="tc-sec">물건</div><div class="pt-grid">' + (items.length ? items.map(function(i){
+      var no = i.price > bal;
+      return '<button class="pt-opt' + (g.itemId === i.id ? ' on' : '') + '"' + (no ? ' disabled' : '') + ' onclick="giveItem(\'' + i.id + '\')">'
+        + escHtml(i.name) + '<b>' + fmtPt(i.price) + '</b></button>';
+    }).join('') : '<div class="tc-empty">매점 물건이 없습니다 (원장님 설정)</div>') + '</div>';
+  } else {
+    var rs = cfg.reasons.filter(function(r){ return r.kind === g.kind && !r.hidden; });
+    var sign = g.kind === 'merit' ? '+' : '−';
+    h += '<div class="tc-sec">이유</div><div class="pt-grid">' + rs.map(function(r){
+      return '<button class="pt-opt ' + g.kind + (g.reasonId === r.id ? ' on' : '') + '" onclick="giveReason(\'' + r.id + '\')">'
+        + escHtml(r.name) + '<b>' + sign + fmtPt(r.amount) + '</b>' + (r.exempt ? '<small>한도 제외</small>' : '') + '</button>';
+    }).join('') + '</div>'
+      + '<div class="tc-sec">직접 입력</div><div class="pt-custom">'
+      + '<input type="text" id="ptReason" placeholder="이유" maxlength="30" oninput="giveCustom()">'
+      + '<input type="number" id="ptAmount" placeholder="점수" min="1" inputmode="numeric" oninput="giveCustom()"></div>';
+  }
+  h += '<div class="lock-err" id="ptErr"></div>'
+    + '<div class="mbtns"><button class="mc" onclick="closeGive()">취소</button><button class="mk" id="ptOkBtn" onclick="submitGive()">확인</button></div>';
+  var keep = g.kind !== 'spend' && document.getElementById('ptReason') ? [document.getElementById('ptReason').value, document.getElementById('ptAmount').value] : null;
+  document.getElementById('ptSheet').innerHTML = h;
+  if(keep){ document.getElementById('ptReason').value = keep[0]; document.getElementById('ptAmount').value = keep[1]; }
+}
+function giveTeacher(n){ _give.teacher = n; setMyTeacher(n); renderGive(); }
+function giveItem(id){ _give.itemId = id; renderGive(); }
+function giveReason(id){
+  _give.reasonId = id;
+  var a = document.getElementById('ptReason'), b = document.getElementById('ptAmount');
+  if(a){ a.value = ''; b.value = ''; }
+  renderGive();
+}
+function giveCustom(){
+  if(_give.reasonId){
+    _give.reasonId = null;
+    document.querySelectorAll('#ptSheet .pt-opt.on').forEach(function(el){ el.classList.remove('on'); });
+  }
+}
+function submitGive(){
+  var g = _give, err = document.getElementById('ptErr');
+  err.textContent = '';
+  if(!g.teacher){ err.textContent = '선생님 이름을 골라 주세요.'; return; }
+  var req;
+  if(g.kind === 'spend'){
+    if(!g.itemId){ err.textContent = '물건을 골라 주세요.'; return; }
+    req = api('POST', '/api/points/spend', { studentId: g.ids[0], itemId: g.itemId, teacher: g.teacher });
+  } else {
+    var body = { kind: g.kind, studentIds: g.ids, teacher: g.teacher };
+    if(g.reasonId) body.reasonId = g.reasonId;
+    else {
+      body.reason = document.getElementById('ptReason').value.trim();
+      body.amount = Number(document.getElementById('ptAmount').value);
+      if(!body.reason || !(body.amount >= 1)){ err.textContent = '이유 버튼을 누르거나, 이유와 점수(1 이상)를 적어 주세요.'; return; }
+    }
+    req = api('POST', '/api/points', body);
+  }
+  var btn = document.getElementById('ptOkBtn'); btn.disabled = true;
+  req.then(function(r){
+    var msg = g.kind === 'spend' ? '🛒 교환했습니다. 남은 포인트 ' + fmtPt(r.balance) + '점'
+      : '✅ ' + giveNames() + ' ' + fmtSigned(r.amount) + ' (' + r.reason + ')';
+    document.getElementById('ptMov').classList.remove('show');
+    _give = null;
+    if(_tcMulti) toggleTcMulti(false);
+    showToast(msg);
+    return refreshFromServer();
+  }).catch(function(e){
+    btn.disabled = false;
+    if(e.status === 401) return enforceTabRole();
+    err.textContent = e.message;
+  });
+}
+
+// ----- 학생별 기록 + 취소 -----
+var SRC_KO = { attend:'출석', improve:'향상', keep:'유지' };
+function ptRowHtml(r, withName){
+  var canceled = !!r.canceledAt;
+  var label = r.source === 'manual' ? KIND_KO[r.kind] : '자동';
+  return '<div class="pt-rec' + (canceled ? ' canceled' : '') + '">'
+    + '<span class="pt-rec-when">' + r.date.slice(5).replace('-', '/') + ' ' + r.time + '</span>'
+    + '<span class="pt-rec-what">' + (withName ? '<b>' + escHtml(r.no + ' ' + r.name) + '</b> ' : '')
+    + '<em class="k-' + r.kind + '">' + label + '</em> ' + escHtml(r.reason)
+    + '<small>' + escHtml(r.teacher) + (canceled ? ' · 취소됨 (' + escHtml(r.canceledBy || '') + ')' : '') + '</small></span>'
+    + '<span class="pt-rec-amt ' + (r.amount < 0 ? 'neg' : 'pos') + '">' + fmtSigned(r.amount) + '</span>'
+    + (canceled ? '' : '<button class="pt-cancel" onclick="cancelPoint(' + r.id + ',\'' + r.date + '\',' + (withName ? 'true' : 'false') + ')">취소</button>')
+    + '</div>';
+}
+function loadPtHistory(sid){
+  api('GET', '/api/points/student/' + sid).then(function(r){
+    var box = document.getElementById('tcPtHist');
+    if(!box || _tcOpenId !== sid) return;
+    box.innerHTML = r.history.length ? r.history.slice(0, 30).map(function(x){ return ptRowHtml(x, false); }).join('')
+      : '<div class="tc-empty">포인트 기록이 없습니다</div>';
+  }).catch(function(){});
+}
+function cancelPoint(id, date, fromLog){
+  var past = date !== today();
+  var go = past
+    ? requireRole('admin').then(function(ok){ return ok ? '' : null; })
+    : pickTeacher(false);
+  go.then(function(teacher){
+    if(teacher === null || (!past && !teacher)) return;
+    if(!confirm((past ? '지난 날짜 기록입니다. ' : '') + '이 포인트 기록을 취소할까요?')) return;
+    return api('POST', '/api/points/' + id + '/cancel', past ? {} : { teacher: teacher }).then(function(){
+      showToast('✅ 취소했습니다.');
+      if(fromLog) loadPtLog();
+      return refreshFromServer();
+    });
+  }).catch(apiFail);
+}
+
+// ----- 데이터 관리: 전체 포인트 기록 (원장님) -----
+function ptLogRange(){
+  var f = document.getElementById('ptLogFrom'), t = document.getElementById('ptLogTo');
+  if(!t.value) t.value = today();
+  if(!f.value){ var d = srvNow(); d.setDate(d.getDate() - 30); f.value = fmtDate(d); }
+  return { from: f.value, to: t.value };
+}
+function loadPtLog(){
+  var r = ptLogRange(), box = document.getElementById('ptLog');
+  box.innerHTML = '<div class="tc-empty">불러오는 중…</div>';
+  api('GET', '/api/points/log?from=' + r.from + '&to=' + r.to).then(function(j){
+    box.innerHTML = j.rows.length ? j.rows.map(function(x){ return ptRowHtml(x, true); }).join('')
+      : '<div class="tc-empty">기간 안에 기록이 없습니다</div>';
+  }).catch(function(e){ box.innerHTML = '<div class="tc-empty">' + escHtml(e.message) + '</div>'; });
+}
+function dlPtCsv(){
+  var r = ptLogRange();
+  location.href = '/api/points.csv?from=' + r.from + '&to=' + r.to;
+}
+
+// ----- 설정: 포인트 설정 (원장님) -----
+var _ptDraft = null;
+function renderPtCfgSummary(){
+  var el = document.getElementById('ptCfgSummary');
+  if(!el || !ptOn()) return;
+  var c = ptCfg();
+  el.innerHTML = '매점 물건 ' + c.items.filter(function(i){ return !i.hidden; }).length + '개 · 이유 버튼 ' + c.reasons.filter(function(r){ return !r.hidden; }).length + '개 · 선생님 '
+    + ptTeachers().length + '명<br>출석 상점 ' + (c.auto.attendOn ? '+' + c.auto.attend : '끔') + ' · 하루 한도 '
+    + (c.limit.mode === 'student' ? '학생 1명당 ' + fmtPt(c.limit.perStudent) : c.limit.mode === 'teacher' ? '선생님 1명당 ' + fmtPt(c.limit.perTeacher) : '없음');
+}
+function openPtConfig(){
+  if(!ptOn()) return;
+  _ptDraft = JSON.parse(JSON.stringify(ptCfg()));
+  renderPtConfig();
+  document.getElementById('ptCfgMov').classList.add('show');
+}
+function closePtConfig(){ document.getElementById('ptCfgMov').classList.remove('show'); _ptDraft = null; }
+function ptCfgRow(list, i, fields){
+  var x = _ptDraft[list][i];
+  return '<div class="pc-row' + (x.hidden ? ' hidden-row' : '') + '">'
+    + fields.map(function(f){
+        if(f === 'name') return '<input class="pc-name" value="' + escHtml(x.name) + '" maxlength="30" onchange="ptSet(\'' + list + '\',' + i + ',\'name\',this.value)">';
+        if(f === 'amount' || f === 'price') return '<input class="pc-num" type="number" min="1" value="' + x[f] + '" onchange="ptSet(\'' + list + '\',' + i + ',\'' + f + '\',Number(this.value))">';
+        if(f === 'exempt') return '<label class="pc-chk"><input type="checkbox"' + (x.exempt ? ' checked' : '') + ' onchange="ptSet(\'' + list + '\',' + i + ',\'exempt\',this.checked)">한도 제외</label>';
+        return '';
+      }).join('')
+    + '<label class="pc-chk"><input type="checkbox"' + (x.hidden ? ' checked' : '') + ' onchange="ptSet(\'' + list + '\',' + i + ',\'hidden\',this.checked)">숨김</label>'
+    + '<button class="pc-mv" onclick="ptMove(\'' + list + '\',' + i + ',-1)">↑</button>'
+    + '<button class="pc-mv" onclick="ptMove(\'' + list + '\',' + i + ',1)">↓</button>'
+    + '</div>';
+}
+function renderPtConfig(){
+  var d = _ptDraft;
+  var idx = function(list, pred){ var out = []; d[list].forEach(function(x, i){ if(!pred || pred(x)) out.push(i); }); return out; };
+  var sec = function(title, list, pred, fields, addArg){
+    return '<div class="tc-sec">' + title + '</div>'
+      + idx(list, pred).map(function(i){ return ptCfgRow(list, i, fields); }).join('')
+      + '<button class="pc-add" onclick="ptAdd(\'' + list + '\',\'' + (addArg || '') + '\')">+ 추가</button>';
+  };
+  var a = d.auto, l = d.limit;
+  var h = '<div class="mtitle">⭐ 포인트 설정</div>'
+    + '<p class="holiday-desc">숨긴 항목은 선생님 화면에 나오지 않습니다. 이름이나 점수를 바꿔도 <b>지난 기록은 그대로</b>입니다.</p>'
+    + sec('상점 이유 버튼 (이름 · 점수)', 'reasons', function(x){ return x.kind === 'merit'; }, ['name', 'amount', 'exempt'], 'merit')
+    + sec('벌점 이유 버튼 (이름 · 점수)', 'reasons', function(x){ return x.kind === 'demerit'; }, ['name', 'amount'], 'demerit')
+    + sec('매점 물건 (이름 · 가격)', 'items', null, ['name', 'price'])
+    + sec('선생님 이름', 'teachers', null, ['name'])
+    + '<div class="tc-sec">자동 상점</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="checkbox" id="pcAttendOn"' + (a.attendOn ? ' checked' : '') + '>출석 상점</label><input class="pc-num" type="number" min="0" id="pcAttend" value="' + a.attend + '">점 (등원할 때, 하루 1회)</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="checkbox" id="pcImproveOn"' + (a.improveOn ? ' checked' : '') + '>출석 향상 보너스</label>최대 <input class="pc-num" type="number" min="0" id="pcImproveMax" value="' + a.improveMax + '">점 (매주 월요일)</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="checkbox" id="pcKeepOn"' + (a.keepOn ? ' checked' : '') + '>출석 유지 보너스</label><input class="pc-num" type="number" min="0" id="pcKeep" value="' + a.keep + '">점 (매주 월요일)</div>'
+    + '<div class="tc-sec">하루 상점 한도 (직접 준 상점만, 한도 제외 버튼은 빠짐)</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="radio" name="pcLimit" value="student"' + (l.mode === 'student' ? ' checked' : '') + '>학생 1명당</label><input class="pc-num" type="number" min="1" id="pcPerStudent" value="' + l.perStudent + '">점</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="radio" name="pcLimit" value="teacher"' + (l.mode === 'teacher' ? ' checked' : '') + '>선생님 1명당</label><input class="pc-num" type="number" min="1" id="pcPerTeacher" value="' + l.perTeacher + '">점</div>'
+    + '<div class="pc-row"><label class="pc-chk"><input type="radio" name="pcLimit" value="none"' + (l.mode === 'none' ? ' checked' : '') + '>한도 없음</label></div>'
+    + '<div class="lock-err" id="pcErr"></div>'
+    + '<div class="mbtns"><button class="mc" onclick="closePtConfig()">닫기</button><button class="mk" onclick="savePtConfig()">저장</button></div>';
+  // 다시 그려도 자동 상점·한도 입력값이 날아가지 않게 먼저 읽어 둔다
+  if(document.getElementById('pcAttend')) readPtAutoInputs();
+  document.getElementById('ptCfgSheet').innerHTML = h;
+}
+function readPtAutoInputs(){
+  var v = function(id){ return Number(document.getElementById(id).value); }, c = function(id){ return document.getElementById(id).checked; };
+  _ptDraft.auto = { attendOn: c('pcAttendOn'), attend: v('pcAttend'), improveOn: c('pcImproveOn'), improveMax: v('pcImproveMax'), keepOn: c('pcKeepOn'), keep: v('pcKeep') };
+  var m = document.querySelector('input[name="pcLimit"]:checked');
+  _ptDraft.limit = { mode: m ? m.value : 'student', perStudent: v('pcPerStudent'), perTeacher: v('pcPerTeacher') };
+}
+function ptSet(list, i, k, v){ _ptDraft[list][i][k] = v; if(k === 'hidden') renderPtConfig(); }
+function ptMove(list, i, dir){
+  var arr = _ptDraft[list], x = arr[i];
+  // 같은 종류(상점/벌점)끼리만 자리를 바꾼다
+  var j = i + dir;
+  while(j >= 0 && j < arr.length && list === 'reasons' && arr[j].kind !== x.kind) j += dir;
+  if(j < 0 || j >= arr.length) return;
+  arr[i] = arr[j]; arr[j] = x;
+  renderPtConfig();
+}
+function ptAdd(list, kind){
+  if(list === 'reasons') _ptDraft.reasons.push({ id:'', kind: kind, name:'', amount: 10, exempt:false, hidden:false });
+  if(list === 'items') _ptDraft.items.push({ id:'', name:'', price: 100, hidden:false });
+  if(list === 'teachers') _ptDraft.teachers.push({ id:'', name:'', hidden:false });
+  renderPtConfig();
+  var rows = document.querySelectorAll('#ptCfgSheet .pc-name');
+  // 방금 추가한 칸으로 커서를 옮긴다
+  var target = Array.prototype.filter.call(rows, function(el){ return !el.value; });
+  if(target.length) target[0].focus();
+}
+function savePtConfig(){
+  readPtAutoInputs();
+  document.getElementById('pcErr').textContent = '';
+  api('PUT', '/api/points/config', _ptDraft).then(function(){
+    closePtConfig();
+    showToast('✅ 포인트 설정을 저장했습니다.');
+    return refreshFromServer();
+  }).catch(function(e){
+    if(e.status === 401) return enforceTabRole();
+    document.getElementById('pcErr').textContent = e.message;
+  });
+}
+
+document.addEventListener('DOMContentLoaded', function(){
+  var prevShow = showTab;
+  showTab = function(n){
+    prevShow(n);
+    if(n === 'settings') renderPtCfgSummary();
+    if(n === 'data' && ptOn()) loadPtLog();
+  };
+  var prevRender = renderAll;
+  renderAll = function(b){
+    prevRender(b);
+    if(ROLE_RANK[META.role] < 2) document.getElementById('ptCfgMov').classList.remove('show');
+    if(ROLE_RANK[META.role] < 1){
+      document.getElementById('ptMov').classList.remove('show');
+      if(_tcMulti) toggleTcMulti(false);
+    } else if(_give && document.getElementById('ptMov').classList.contains('show')) renderGive();
+    renderTcWho();
+    var active = document.querySelector('.screen.active');
+    if(active && active.id === 'screen-settings') renderPtCfgSummary();
   };
 });

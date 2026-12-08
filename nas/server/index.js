@@ -24,7 +24,10 @@ const app = createApp({ db, auth, dataDir, publicDir: path.join(here, '..', 'pub
 
 const backupDir = path.join(dataDir, 'backups');
 dailyBackup(db, backupDir, log);
-setInterval(() => dailyBackup(db, backupDir, log), 60 * 60 * 1000);   // 한 시간마다 확인, 하루 한 번만 만든다
+// 출석 향상·유지 보너스: 월요일에 (꺼져 있었으면 켜진 뒤) 한 번만 준다
+const bonus = () => { try { app.points.weeklyBonus(); } catch (e) { log('⚠️ 출석 보너스 계산 실패: ' + e.message); } };
+bonus();
+setInterval(() => { dailyBackup(db, backupDir, log); bonus(); }, 60 * 60 * 1000);   // 한 시간마다 확인, 하루(주) 한 번만 만든다
 
 const server = http.createServer((req, res) => app.handle(req, res));
 server.listen(port, () => {

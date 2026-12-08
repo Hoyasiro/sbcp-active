@@ -9,9 +9,10 @@ import crypto from 'node:crypto';
 import { kvGet, kvSet, tx } from './db.js';
 import { parseCookies, clientIp, sendJson, readJson, serveStatic, HttpError } from './http.js';
 import { snapshot } from './backup.js';
+import { createPoints } from './points.js';
 import { today, nowHM, now, fmtDate, fmtHM, isDate, isHM } from './time.js';
 
-export const APP_VERSION = 'SBCP NAS 0.1';
+export const APP_VERSION = 'SBCP NAS 0.2';
 const UNDO_MS = 8000;   // 화면의 6초 취소 버튼 + 여유
 const RANK = { public: 0, teacher: 1, admin: 2 };
 const DEF_SETTINGS = { academyName: '삼성영어 셀레나', phone: '' };
@@ -28,6 +29,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
   const heartbeat = setInterval(() => { for (const res of listeners) { try { res.write(': ping\n\n'); } catch {} } }, 25000);
 
   const undo = new Map();   // 토큰 → { sid, date, kind, exp }
+  const points = createPoints(db, { changed: () => changed(), log });
 
   // ----- 데이터 → 화면용 모양 (데스크톱판 DB와 같은 모양) -----
   function studentOut(r, role) {
@@ -54,6 +56,8 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
       settings: Object.assign({}, DEF_SETTINGS, kvGet(db, 'settings', {})),
       weekly: kvGet(db, 'weekly', { reports: {}, tries: {} }),
       lucky: kvGet(db, 'lucky', {}),
+      // 포인트는 선생님 이상만 (학원 화면에는 보여 주지 않는다, 9-5절)
+      points: RANK[who.role] >= RANK.teacher ? { summary: points.summary(), config: points.config() } : null,
       meta: {
         version, role: who.role, desk: who.desk, needsSetup: auth.needsSetup(), appVersion: APP_VERSION,
         serverNow: n.getTime(), serverDate: fmtDate(n), serverTime: fmtHM(n),
@@ -66,11 +70,15 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     const no = String(noRaw || '').replace(/\D/g, '').slice(0, 2).padStart(2, '0');
     const s = db.prepare('SELECT * FROM students WHERE no = ?').get(no);
     if (!s) return { result: 'notfound', no };
+    try { points.weeklyBonus(); } catch (e) { log('⚠️ 출석 보너스 계산 실패: ' + e.message); }   // 월요일 첫 등원 전에 보너스를 넣어 둔다
     const td = today(), t = nowHM();
     const rec = db.prepare('SELECT in_time, out_time FROM attendance WHERE date = ? AND student_id = ?').get(td, s.id);
-    let result;
+    let result, pt = null;
     if (!rec) {
-      db.prepare('INSERT INTO attendance (date, student_id, in_time, out_time) VALUES (?, ?, ?, NULL)').run(td, s.id, t);
+      tx(db, () => {
+        db.prepare('INSERT INTO attendance (date, student_id, in_time, out_time) VALUES (?, ?, ?, NULL)').run(td, s.id, t);
+        pt = points.onCheckIn(s.id, td);
+      });
       result = 'in';
     } else if (!rec.out_time) {
       db.prepare('UPDATE attendance SET out_time = ? WHERE date = ? AND student_id = ?').run(t, td, s.id);
@@ -83,14 +91,21 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     for (const [k, u] of undo) if (u.exp < Date.now()) undo.delete(k);
     changed();
     const r2 = db.prepare('SELECT in_time, out_time FROM attendance WHERE date = ? AND student_id = ?').get(td, s.id);
-    return { result, student: studentOut(s, 'public'), date: td, record: { inTime: r2.in_time, outTime: r2.out_time || null }, undoToken: token };
+    // 학생 본인이 자기 포인트를 잠깐 본다 (등원 때만)
+    const point = pt ? { added: pt.added, balance: pt.balance } : null;
+    return { result, student: studentOut(s, 'public'), date: td, record: { inTime: r2.in_time, outTime: r2.out_time || null }, undoToken: token, point };
   }
 
   function undoAttend(token) {
     const u = undo.get(token);
     undo.delete(token);
     if (!u || u.exp < Date.now()) throw new HttpError(410, '취소할 수 있는 시간이 지났습니다. 선생님께 말씀해 주세요.');
-    if (u.kind === 'in') db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(u.date, u.sid);
+    if (u.kind === 'in') {
+      tx(db, () => {
+        db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(u.date, u.sid);
+        points.onCheckInRemoved(u.sid, u.date, '학생 취소');
+      });
+    }
     else db.prepare('UPDATE attendance SET out_time = NULL WHERE date = ? AND student_id = ?').run(u.date, u.sid);
     changed();
     return { ok: true, sid: u.sid, date: u.date, kind: u.kind };
@@ -99,7 +114,12 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
   function cancelAttendance({ sid, field }) {
     const td = today();
     const id = Number(sid);
-    if (field === 'all') db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(td, id);
+    if (field === 'all') {
+      tx(db, () => {
+        db.prepare('DELETE FROM attendance WHERE date = ? AND student_id = ?').run(td, id);
+        points.onCheckInRemoved(id, td, '출결 삭제');
+      });
+    }
     else if (field === 'outTime') db.prepare('UPDATE attendance SET out_time = NULL WHERE date = ? AND student_id = ?').run(td, id);
     else throw new HttpError(400, '잘못된 요청입니다.');
     changed();
@@ -145,6 +165,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
   function deleteStudent(id) {
     tx(db, () => {
       db.prepare('DELETE FROM attendance WHERE student_id = ?').run(id);
+      db.prepare('DELETE FROM points WHERE student_id = ?').run(id);
       db.prepare('DELETE FROM students WHERE id = ?').run(id);
     });
     changed();
@@ -180,6 +201,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     return {
       students: st.students, attendance: st.attendance, stats: {}, holidays: st.holidays,
       settings: st.settings, weekly: st.weekly, lucky: st.lucky,
+      ...points.exportAll(),
       backupAt: fmtDate(n) + ' ' + fmtHM(n), appVersion: APP_VERSION,
     };
   }
@@ -205,11 +227,13 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     const before = path.join(dataDir, 'backups', 'before-import-' + stamp + '.db');
     snapshot(db, before);
 
-    let days = 0, records = 0, skipped = 0;
+    const ids = new Set();
+    let days = 0, records = 0, skipped = 0, pr = { points: 0, pointsSkipped: 0 };
     tx(db, () => {
-      db.exec('DELETE FROM attendance; DELETE FROM students; DELETE FROM holidays;');
+      // 데스크톱판 백업처럼 포인트가 없는 파일이면 지금 포인트 기록을 살려 둔다 (같은 학생 id끼리)
+      const keepPoints = points.currentRows();
+      db.exec('DELETE FROM points; DELETE FROM attendance; DELETE FROM students; DELETE FROM holidays;');
       const ins = db.prepare('INSERT INTO students (id, no, name, level, mom_phone, mom_sms, dad_phone, dad_sms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-      const ids = new Set();
       for (const s of obj.students) {
         const id = Number(s.id);
         ins.run(id, String(s.no).padStart(2, '0'), String(s.name).trim(), String(s.level || ''),
@@ -236,10 +260,11 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
       }
       kvSet(db, 'weekly', obj.weekly && typeof obj.weekly === 'object' ? obj.weekly : { reports: {}, tries: {} });
       kvSet(db, 'lucky', obj.lucky && typeof obj.lucky === 'object' ? obj.lucky : {});
+      pr = points.importAll(obj, ids, keepPoints);
     });
     changed();
-    log('데이터 불러오기: 학생 ' + obj.students.length + '명, 출결 ' + days + '일 (' + records + '건), 건너뜀 ' + skipped + '건');
-    return { ok: true, students: obj.students.length, days, records, skipped, beforeBackup: path.basename(before) };
+    log('데이터 불러오기: 학생 ' + obj.students.length + '명, 출결 ' + days + '일 (' + records + '건), 건너뜀 ' + skipped + '건, 포인트 ' + pr.points + '건');
+    return { ok: true, students: obj.students.length, days, records, skipped, ...pr, beforeBackup: path.basename(before) };
   }
 
   // ----- 라우팅 -----
@@ -317,6 +342,30 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
       if ((r = m('DELETE', /^\/api\/holidays\/(\d{4}-\d{2}-\d{2})$/))) { need(who, 'admin'); return sendJson(res, 200, removeHoliday(r[1])); }
       if (m('PUT', /^\/api\/settings$/)) { need(who, 'admin'); return sendJson(res, 200, saveSettings(await readJson(req))); }
 
+      // ----- 포인트 -----
+      if (m('POST', /^\/api\/points$/)) { need(who, 'teacher'); return sendJson(res, 200, points.give(await readJson(req))); }
+      if (m('POST', /^\/api\/points\/spend$/)) { need(who, 'teacher'); return sendJson(res, 200, points.spend(await readJson(req))); }
+      if ((r = m('POST', /^\/api\/points\/(\d+)\/cancel$/))) { need(who, 'teacher'); return sendJson(res, 200, points.cancel(Number(r[1]), await readJson(req), who.role)); }
+      if ((r = m('GET', /^\/api\/points\/student\/(\d+)$/))) {
+        need(who, 'teacher');
+        return sendJson(res, 200, { ...points.balanceOf(Number(r[1])), history: points.history(Number(r[1])) });
+      }
+      if (m('PUT', /^\/api\/points\/config$/)) { need(who, 'admin'); return sendJson(res, 200, points.saveConfig(await readJson(req))); }
+      if (m('GET', /^\/api\/points\/log$/)) {
+        need(who, 'admin');
+        return sendJson(res, 200, { rows: points.log(url.searchParams.get('from'), url.searchParams.get('to')) });
+      }
+      if (m('GET', /^\/api\/points\.csv$/)) {
+        need(who, 'admin');
+        const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+        const body = points.csv(from, to);
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+          'Content-Disposition': 'attachment; filename="points_' + from + '_' + to + '.csv"',
+        });
+        return res.end(body);
+      }
+
       if (m('GET', /^\/api\/backup$/)) {
         need(who, 'admin');
         const body = JSON.stringify(exportBackup());
@@ -342,6 +391,6 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log }) {
     listeners.clear();
   }
 
-  return { handle, close };
+  return { handle, close, points };
 }
 

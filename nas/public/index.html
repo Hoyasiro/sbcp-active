@@ -24,7 +24,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M9 21V12h6v9"/></svg>출결 데스크
       </button>
       <button class="side-item" id="tab-teacher" onclick="goTab('teacher')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8 15l2.5 2.5L16 13"/></svg>오늘 출결
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8 15l2.5 2.5L16 13"/></svg>출결·포인트
       </button>
       <button class="side-item" id="tab-students" onclick="goTab('students')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>학생 관리
@@ -139,11 +139,24 @@
           <div class="page-title">오늘 출결</div>
           <div class="page-sub">학생을 누르면 학부모 연락처와 출결 기록이 나옵니다.</div>
         </div>
-        <input type="date" class="tc-date" id="tcDate" onchange="renderTeacher()">
+        <div class="tc-tools">
+          <button class="tc-who" id="tcWho" onclick="pickTeacher(true)" hidden>👤 선생님 고르기</button>
+          <input type="date" class="tc-date" id="tcDate" onchange="renderTeacher()">
+        </div>
       </div>
       <div class="tc-chips" id="tcChips"></div>
-      <input type="search" class="tc-search" id="tcSearch" placeholder="🔍 이름 또는 번호" oninput="renderTeacher()" autocomplete="off">
+      <div class="tc-searchrow">
+        <input type="search" class="tc-search" id="tcSearch" placeholder="🔍 이름 또는 번호" oninput="renderTeacher()" autocomplete="off">
+        <button class="tc-multi" id="tcMultiBtn" onclick="toggleTcMulti()" hidden>☑ 여러 명</button>
+      </div>
       <div class="tc-list" id="tcList"></div>
+      <div class="tc-bar" id="tcBar" hidden>
+        <span id="tcBarCount">0명 선택</span>
+        <button class="tc-bar-all" onclick="tcSelectAll()">모두</button>
+        <button class="tc-btn merit" onclick="openGive('merit', tcSelectedIds())">⭐ 상점</button>
+        <button class="tc-btn demerit" onclick="openGive('demerit', tcSelectedIds())">⚠️ 벌점</button>
+        <button class="tc-bar-x" onclick="toggleTcMulti(false)">닫기</button>
+      </div>
     </div>
 
     <div class="screen" id="screen-students">
@@ -175,6 +188,16 @@
       </div>
       <div class="content-card" style="overflow-y:auto; padding-right:10px;">
         <div class="data-grid">
+          <div class="data-section pt-log-section">
+            <div class="data-section-title">⭐ 포인트 기록</div>
+            <div class="pt-log-tools">
+              <input type="date" id="ptLogFrom"> ~ <input type="date" id="ptLogTo">
+              <button class="holiday-btn" onclick="loadPtLog()">조회</button>
+              <button class="holiday-btn" onclick="dlPtCsv()">엑셀(CSV)</button>
+            </div>
+            <p class="holiday-desc">지난 날짜 기록도 여기서 취소할 수 있습니다. 취소한 기록은 지워지지 않고 "취소됨"으로 남습니다.</p>
+            <div class="pt-log" id="ptLog"></div>
+          </div>
           <div class="data-section">
             <div class="data-section-title">📊 엑셀 다운로드 (열람/인쇄용)</div>
             <div class="dl-group">
@@ -327,6 +350,11 @@
               </div>
               <p class="holiday-desc">🤖 지난주 리포트 AI 생성은 다음 업데이트에서 NAS가 맡습니다. AI 키도 그때 이곳에서 등록합니다.</p>
             </div>
+            <div class="set-group">
+              <div class="set-title">⭐ 포인트 설정</div>
+              <p class="holiday-desc" id="ptCfgSummary">매점 물건, 상점·벌점 이유 버튼, 선생님 이름, 자동 상점, 하루 한도를 정합니다.</p>
+              <div class="key-actions"><button class="holiday-fixed-btn" onclick="openPtConfig()">포인트 설정 열기</button></div>
+            </div>
             </div>
             <div class="set-col">
             <div class="set-group">
@@ -416,6 +444,14 @@
   <div class="msheet tc-sheet" id="tcSheet"></div>
 </div>
 
+<div class="mov" id="ptMov" onclick="if(event.target===this)closeGive()">
+  <div class="msheet tc-sheet pt-sheet" id="ptSheet"></div>
+</div>
+
+<div class="mov" id="ptCfgMov">
+  <div class="msheet pt-cfg-sheet" id="ptCfgSheet"></div>
+</div>
+
 <div class="mov" id="addMov" onclick="if(event.target===this)closeMov('addMov')">
   <div class="msheet">
     <div class="mtitle">👤 학생 추가</div>
@@ -462,6 +498,7 @@
       <div class="record-emoji" id="recEmoji">🎉</div>
       <div class="record-name" id="recName"></div>
       <div class="record-status" id="recStatus"></div>
+      <div class="record-points" id="recPoints" hidden></div>
     </div>
     <div class="record-body">
       <div class="record-grid">
