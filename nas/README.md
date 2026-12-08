@@ -4,7 +4,7 @@
 
 - 설계: `../docs/NAS버전_설계서.md`
 - 데이터: 컨테이너의 `/data` (DB, 매일 백업 `backups/`, 첫 설치 코드 `setup-code.txt`)
-- 설치 안내는 단계 개발이 끝난 뒤 한 번에 정리합니다.
+- 설치 안내: `../docs/NAS설치_설명서.md`
 
 ## 개발용 실행
 
@@ -25,7 +25,11 @@ npm test
 | `SBCP_DATA_DIR` | 데이터 폴더 (기본 `/data`) |
 | `PORT` | 포트 (기본 8080) |
 | `SBCP_SETUP_CODE` | 첫 설치 코드를 직접 정할 때 |
-| `SBCP_RESET_PASSWORDS=1` | 비밀번호를 잊었을 때 한 번 켜고 재시작 → 설치 화면으로 |
+| `SBCP_RESET_PASSWORDS=1` | 비밀번호를 잊었을 때 한 번 켜고 재시작 → 설치 화면으로 (끄는 것을 잊으면 재시작마다 지워짐) |
+
+비밀번호 초기화는 **데이터 폴더에 `RESET_PASSWORDS` 빈 파일을 두고 재시작**하는 방법을 권합니다. 한 번만 처리하고 파일 이름을 `RESET_PASSWORDS.done-…`으로 바꿉니다.
+
+원장님 설치 순서: [`../docs/NAS설치_설명서.md`](../docs/NAS설치_설명서.md)
 
 ## 바깥 연결
 

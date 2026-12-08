@@ -10,8 +10,8 @@
 //   - 정정 문자는 보내지 않는다. 결석 문자도 없다.
 //
 // 발송기: 오픈소스 "SMS Gateway for Android"의 로컬 서버 모드 (학원 와이파이 안에서만, 외부 서버 안 거침)
-//   POST {주소}/message  (Basic 인증)  {"message": "...", "phoneNumbers": ["01012345678"]}
-//   ※ 원장님 폰에서 실제로 시험하며 맞춘다 (설계서 5-3절). 다른 앱으로 바꾸면 sendViaGateway만 고치면 된다.
+//   POST {주소}/messages  (Basic 인증)  {"textMessage": {"text": "..."}, "phoneNumbers": ["+821012345678"]}
+//   ※ 원장님 폰에서 실제로 시험하며 확인한다 (설계서 5-3절). 다른 앱으로 바꾸면 sendViaGateway만 고치면 된다.
 import { kvGet, kvSet, tx } from './db.js';
 import { HttpError } from './http.js';
 import { now, fmtDate, fmtHM } from './time.js';
@@ -71,21 +71,31 @@ export function buildBody({ academy, name, kind, date, time, balance, attendAdd,
   return lines.join('\n');
 }
 
-// 실제 발송 (원장님 폰의 발송 앱)
+// 실제 발송 (원장님 폰의 발송 앱 "SMS Gateway for Android", 로컬 서버 모드)
+// 앱의 공개 API 명세(app/src/main/assets/api/swagger.json)대로 보낸다:
+//   POST {주소}/messages  Basic 인증  { textMessage: { text }, phoneNumbers: ["+8210…"] }  → 202 { id, state }
+// 옛 버전 앱이라 /messages가 없으면(404) 옛 주소 /message 로 한 번 더 보낸다.
+export function gatewayBase(url) {
+  let u = String(url || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;          // "192.168.219.23:8080"처럼 넣어도 된다
+  if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':8080';   // 포트를 빼먹으면 앱 기본값 8080
+  return u;
+}
+export function toE164(phone) { return '+82' + digits(phone).replace(/^0/, ''); }
+
 export async function sendViaGateway(cfg, to, body) {
-  const url = cfg.url.replace(/\/+$/, '') + '/message';
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Basic ' + Buffer.from(cfg.username + ':' + cfg.password).toString('base64'),
-    },
-    body: JSON.stringify({ message: body, phoneNumbers: [to] }),
-    signal: AbortSignal.timeout(10_000),
-  });
+  const base = gatewayBase(cfg.url);
+  if (!base) throw new Error('발송 앱 주소가 비어 있습니다.');
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: 'Basic ' + Buffer.from(cfg.username + ':' + cfg.password).toString('base64'),
+  };
+  const post = (path, payload) => fetch(base + path, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000) });
+  let res = await post('/messages', { textMessage: { text: body }, phoneNumbers: [toE164(to)] });
+  if (res.status === 404) res = await post('/message', { message: body, phoneNumbers: [toE164(to)] });
   if (!res.ok) {
     const t = await res.text().catch(() => '');
-    throw new Error(res.status === 401 ? '발송 앱 아이디·비밀번호가 맞지 않습니다.' : '발송 앱 응답 ' + res.status + (t ? ': ' + t.slice(0, 100) : ''));
+    throw new Error(res.status === 401 || res.status === 403 ? '발송 앱 아이디·비밀번호가 맞지 않습니다.' : '발송 앱 응답 ' + res.status + (t ? ': ' + t.slice(0, 100) : ''));
   }
   return true;
 }

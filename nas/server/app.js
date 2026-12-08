@@ -248,12 +248,20 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
     tx(db, () => {
       // 데스크톱판 백업처럼 포인트가 없는 파일이면 지금 포인트 기록을 살려 둔다 (같은 학생 id끼리)
       const keepPoints = points.currentRows();
+      // 데스크톱판 백업에는 학부모 연락처가 없다 → 같은 학생 id의 지금 연락처를 살려 둔다 (전환하는 날 다시 불러와도 연락처가 남게)
+      const oldContacts = new Map(db.prepare('SELECT id, mom_phone, mom_sms, dad_phone, dad_sms FROM students').all().map((r) => [r.id, r]));
       db.exec('DELETE FROM points; DELETE FROM attendance; DELETE FROM students; DELETE FROM holidays;');
       const ins = db.prepare('INSERT INTO students (id, no, name, level, mom_phone, mom_sms, dad_phone, dad_sms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
       for (const s of obj.students) {
         const id = Number(s.id);
-        ins.run(id, String(s.no).padStart(2, '0'), String(s.name).trim(), String(s.level || ''),
-          String(s.momPhone || ''), s.momSms === false ? 0 : 1, String(s.dadPhone || ''), s.dadSms === false ? 0 : 1);
+        const hasContacts = 'momPhone' in s || 'dadPhone' in s;
+        const old = !hasContacts && oldContacts.get(id);
+        if (old) {
+          ins.run(id, String(s.no).padStart(2, '0'), String(s.name).trim(), String(s.level || ''), old.mom_phone, old.mom_sms, old.dad_phone, old.dad_sms);
+        } else {
+          ins.run(id, String(s.no).padStart(2, '0'), String(s.name).trim(), String(s.level || ''),
+            String(s.momPhone || ''), s.momSms === false ? 0 : 1, String(s.dadPhone || ''), s.dadSms === false ? 0 : 1);
+        }
         ids.add(id);
       }
       const insA = db.prepare('INSERT OR REPLACE INTO attendance (date, student_id, in_time, out_time) VALUES (?, ?, ?, ?)');

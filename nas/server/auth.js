@@ -78,12 +78,22 @@ export function createAuth(db, { log = console.log, dataDir = null, fs = null } 
     return null;
   }
 
-  // 원장님 비밀번호를 잊었을 때: SBCP_RESET_PASSWORDS=1 로 한 번 켜면 두 비밀번호를 지우고 설치 화면으로 돌아간다
+  // 원장님 비밀번호를 잊었을 때 두 비밀번호를 지우고 설치 화면으로 돌아간다. 출결·포인트 데이터는 그대로다.
+  //  ① 데이터 폴더에 RESET_PASSWORDS 라는 빈 파일을 만들고 다시 시작 (권장: 한 번만 처리하고 파일 이름을 바꿔 둔다)
+  //  ② SBCP_RESET_PASSWORDS=1 로 한 번 켜기 (끄는 것을 잊으면 다시 시작할 때마다 지워지므로 주의)
   function resetIfRequested() {
-    if (process.env.SBCP_RESET_PASSWORDS !== '1') return;
+    const flag = dataDir && fs ? dataDir + '/RESET_PASSWORDS' : null;
+    const byFile = !!(flag && fs.existsSync(flag));
+    if (process.env.SBCP_RESET_PASSWORDS !== '1' && !byFile) return false;
     kvDelete(db, 'auth');
     db.prepare('DELETE FROM teacher_devices').run();
-    log('⚠️ SBCP_RESET_PASSWORDS=1 → 비밀번호를 지웠습니다. 설치 화면에서 새로 정한 뒤, 이 설정을 꼭 지우고 다시 켜 주세요.');
+    if (byFile) {
+      try { fs.renameSync(flag, flag + '.done-' + Date.now()); } catch {}
+      log('⚠️ RESET_PASSWORDS 파일 → 비밀번호를 지웠습니다. 설치 화면에서 새로 정해 주세요. (새 설치 코드는 setup-code.txt)');
+    } else {
+      log('⚠️ SBCP_RESET_PASSWORDS=1 → 비밀번호를 지웠습니다. 설치 화면에서 새로 정한 뒤, 이 설정을 꼭 지우고 다시 켜 주세요.');
+    }
+    return true;
   }
 
   // ----- 기기 확인 -----
