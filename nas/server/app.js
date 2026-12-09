@@ -295,7 +295,9 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
   // ----- 라우팅 -----
   function need(who, role) {
     if (RANK[who.role] < RANK[role]) {
-      throw new HttpError(401, role === 'admin' ? '원장님 비밀번호가 필요합니다.' : '선생님 비밀번호가 필요합니다.');
+      const e = new HttpError(401, role === 'admin' ? '원장님 비밀번호가 필요합니다.' : '선생님 비밀번호가 필요합니다.');
+      e.need = role;   // 화면이 비밀번호 창을 띄우고 같은 요청을 다시 보낼 수 있게
+      throw e;
     }
   }
 
@@ -318,6 +320,8 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
       let r;
 
       if (m('GET', /^\/api\/state$/)) return sendJson(res, 200, stateFor(who));
+      // 화면에서 입력 중일 때 5분 잠금을 늘린다 (요청이 오면 auth가 시간을 연장한다)
+      if (m('GET', /^\/api\/ping$/)) return sendJson(res, 200, { role: who.role });
 
       if (m('GET', /^\/api\/events$/)) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
@@ -439,7 +443,7 @@ export function createApp({ db, auth, dataDir, publicDir, log = console.log, sms
 
       throw new HttpError(404, '없는 주소입니다.');
     } catch (e) {
-      if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message });
+      if (e instanceof HttpError) return sendJson(res, e.status, e.need ? { error: e.message, need: e.need } : { error: e.message });
       log('오류: ' + (e && e.stack || e));
       return sendJson(res, 500, { error: '서버에서 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.' });
     }

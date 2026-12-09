@@ -111,8 +111,9 @@ export function createSms(db, { points, changed = () => {}, log = () => {}, send
   }
   function saveConfig(b) {
     const cur = config();
-    const url = String(b.url || '').trim();
-    if (url && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(url)) throw new HttpError(400, '발송 앱 주소는 http://172.30.1.○○:8080 처럼 넣어 주세요.');
+    // "172.30.1.27:8080"처럼 http:// 없이 넣어도 받아서 정리해 둔다
+    const url = gatewayBase(b.url);
+    if (url && !/^https?:\/\/[^\s/]+:\d+$/.test(url)) throw new HttpError(400, '발송 앱 주소는 http://172.30.1.○○:8080 처럼 넣어 주세요.');
     const c = {
       enabled: !!b.enabled, url,
       username: String(b.username || '').trim().slice(0, 60),

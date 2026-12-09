@@ -15,7 +15,7 @@ function srvNow(){ return new Date(Date.now() + SERVER_OFFSET); }
 
 // ----- 서버 호출 -----
 // 실패하면 서버가 준 한국어 안내 문구로 Error를 던진다 (status 포함)
-function api(method, path, body){
+function api(method, path, body, _retried){
   return fetch(path, {
     method: method,
     headers: { 'Content-Type':'application/json', 'X-SBCP':'1' },
@@ -26,6 +26,14 @@ function api(method, path, body){
       if(!r.ok){
         var err = new Error((j && j.error) || ('서버 오류 (' + r.status + ')'));
         err.status = r.status;
+        // 화면은 열려 있는데 NAS 쪽 5분 잠금이 먼저 걸린 경우: 비밀번호를 물어보고 같은 요청을 한 번 더 보낸다
+        if(r.status === 401 && j && j.need && !_retried && path.indexOf('/api/auth/') !== 0 && typeof requireRole === 'function'){
+          if(ROLE_RANK[META.role] >= ROLE_RANK[j.need]) META.role = j.need === 'admin' ? 'teacher' : 'public';
+          return requireRole(j.need).then(function(ok){
+            if(!ok) throw err;
+            return api(method, path, body, true);
+          });
+        }
         throw err;
       }
       return j;
@@ -2099,7 +2107,13 @@ function enforceTabRole(){
 ['pointerdown', 'keydown', 'touchstart'].forEach(function(ev){
   document.addEventListener(ev, function(){ _lastActivity = Date.now(); }, true);
 });
+var _lastPing = Date.now();
 setInterval(function(){
+  // 입력 중(최근 1분 안에 조작)이면 NAS 쪽 5분 잠금도 함께 늘린다. 칸을 채우는 사이에 서버만 먼저 잠기지 않게
+  if(_unlockedBySession && Date.now() - _lastActivity < 60000 && Date.now() - _lastPing > 60000){
+    _lastPing = Date.now();
+    api('GET', '/api/ping').catch(function(){});
+  }
   if(_unlockedBySession && Date.now() - _lastActivity > IDLE_LOCK_MS){
     var active = document.querySelector('.screen.active');
     var away = active && active.id !== 'screen-home';
