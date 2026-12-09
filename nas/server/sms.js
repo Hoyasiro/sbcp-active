@@ -77,7 +77,7 @@ export function buildBody({ academy, name, kind, date, time, balance, attendAdd,
 // 옛 버전 앱이라 /messages가 없으면(404) 옛 주소 /message 로 한 번 더 보낸다.
 export function gatewayBase(url) {
   let u = String(url || '').trim().replace(/\/+$/, '');
-  if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;          // "192.168.219.23:8080"처럼 넣어도 된다
+  if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;          // "172.30.1.23:8080"처럼 넣어도 된다
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':8080';   // 포트를 빼먹으면 앱 기본값 8080
   return u;
 }
@@ -112,7 +112,7 @@ export function createSms(db, { points, changed = () => {}, log = () => {}, send
   function saveConfig(b) {
     const cur = config();
     const url = String(b.url || '').trim();
-    if (url && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(url)) throw new HttpError(400, '발송 앱 주소는 http://192.168.219.○○:8080 처럼 넣어 주세요.');
+    if (url && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(url)) throw new HttpError(400, '발송 앱 주소는 http://172.30.1.○○:8080 처럼 넣어 주세요.');
     const c = {
       enabled: !!b.enabled, url,
       username: String(b.username || '').trim().slice(0, 60),
