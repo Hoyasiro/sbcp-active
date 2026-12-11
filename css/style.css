@@ -140,6 +140,14 @@ body::after { content:''; position:fixed; bottom:-150px; left:-150px; width:450p
 .stu-header-actions { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; flex-shrink:0; }
 .add-btn { padding:12px 24px; border:none; border-radius:14px; background:linear-gradient(135deg,var(--pink),#c0157a); color:var(--white); font-size:15px; font-weight:700; font-family:'Noto Sans KR',sans-serif; cursor:pointer; box-shadow:0 4px 16px rgba(235,49,146,.3); transition:transform .2s; }
 .add-btn:hover { transform:translateY(-2px); }
+/* 학생 검색 */
+.stu-search { flex:1; max-width:420px; margin:0 20px; position:relative; display:flex; align-items:center; }
+.stu-search-icon { position:absolute; left:14px; font-size:15px; pointer-events:none; opacity:.7; }
+.stu-search input { width:100%; background:var(--surface); border:2px solid var(--border); border-radius:14px; padding:11px 40px 11px 40px; font-size:15px; font-family:'Noto Sans KR',sans-serif; color:var(--navy); outline:none; transition:border-color .2s; }
+.stu-search input:focus { border-color:var(--pink); }
+.stu-search input::-webkit-search-cancel-button { display:none; }
+.stu-search-clear { position:absolute; right:8px; width:26px; height:26px; border:none; border-radius:8px; background:rgba(235,49,146,.12); color:var(--pink); font-size:12px; font-weight:900; cursor:pointer; visibility:hidden; }
+.stu-search-clear:hover { background:rgba(235,49,146,.25); }
 .stu-scroll { flex:1; overflow-y:auto; padding-right:10px; }
 .stu-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; }
 .stu-row { display:flex; align-items:center; gap:14px; padding:16px; border-radius:16px; background:var(--gray); border:1px solid var(--border); }
@@ -391,6 +399,7 @@ body::after { content:''; position:fixed; bottom:-150px; left:-150px; width:450p
   .stu-grid { grid-template-columns:1fr; }
   .stu-header-actions { flex-direction:column; align-items:stretch; gap:12px; }
   .add-btn { width:100%; }
+  .stu-search { max-width:none; margin:0; }
 
   /* ---- 데이터 관리: 2열 → 1열 ---- */
   .data-grid { grid-template-columns:1fr; gap:16px; }

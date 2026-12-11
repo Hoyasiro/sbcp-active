@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_2.1</title>
+<title>삼성영어 셀레나 출결 데스크탑 — Acad-atd-03_2.2</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css">
@@ -37,7 +37,7 @@
       </button>
     </div>
     <div class="side-footer">
-      Desktop Edition v2.1
+      Desktop Edition v2.2
     </div>
   </nav>
 
@@ -140,6 +140,11 @@
         <div class="stu-header-actions">
           <div style="font-size:16px; font-weight:800; color:var(--navy);">
             등록된 학생 <span style="color:var(--pink); margin-left:4px;" id="stuCount">0명</span>
+          </div>
+          <div class="stu-search">
+            <span class="stu-search-icon">🔍</span>
+            <input type="search" id="stuSearch" placeholder="이름 · 번호 · 레벨 · 초성(ㄱㅁㅈ) 검색" autocomplete="off" oninput="renderStudents()" onkeydown="if(event.key==='Escape')clearStuSearch()">
+            <button class="stu-search-clear" id="stuSearchClear" onclick="clearStuSearch()" title="검색 지우기">✕</button>
           </div>
           <button class="add-btn" onclick="openAdd()">+ 학생 추가</button>
         </div>

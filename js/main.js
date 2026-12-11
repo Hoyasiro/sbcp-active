@@ -1,5 +1,5 @@
-// [v2.1 업데이트] 앱 버전 — 새 아이콘(번호 입력 모양), 크롬 바로가기용 고해상도 아이콘
-var APP_VERSION = 'Acad-atd-03_2.1 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
+// [v2.2 업데이트] 앱 버전 — 학생 관리 검색 (이름·번호·레벨·초성)
+var APP_VERSION = 'Acad-atd-03_2.2 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
 var STORAGE_KEY = 'acad-atd-03_1.4';
 
 var DEF_SETTINGS = { academyName:'삼성영어 셀레나', phone:'' };
@@ -164,7 +164,10 @@ function goTab(n){
     renderRecent(); renderRank3Group(); renderBoard(); renderRoster(); renderLuckyBoard();
     setTimeout(function(){document.getElementById('numInput').focus();},100);
   }
-  if(n==='students') renderStudents();
+  if(n==='students'){
+    renderStudents();
+    setTimeout(function(){ var si=document.getElementById('stuSearch'); if(si) si.focus(); }, 100);
+  }
   if(n==='settings'){ loadSettings(); renderKeyStatus(); renderUiSettings(); }
   if(n==='data'){ renderReportHistory('dataHistoryList', 50); renderBackupInfo(); renderLuckyBoard(); }
   if(n==='report'){ fillStudentSelect(); renderReportHistory('reportHistoryList', 5); renderAutoStatus(); }
@@ -695,19 +698,52 @@ function fitRoster(){
 window.addEventListener('resize', function(){ setTimeout(fitRoster, 50); });
 
 // ===== 학생 관리 =====
+// 검색: 이름·번호·레벨 일부, 또는 이름 초성(예: ㄱㅁㅈ → 김민준). 띄어쓰기·대소문자는 무시한다.
+var CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+function choseong(str){
+  return String(str).replace(/[가-힣]/g, function(ch){ return CHO[Math.floor((ch.charCodeAt(0) - 0xAC00) / 588)]; });
+}
+function normSearch(str){ return String(str || '').toLowerCase().replace(/\s+/g, ''); }
+function stuMatches(s, q){
+  if(!q) return true;
+  var name = normSearch(s.name);
+  if(name.indexOf(q) >= 0) return true;
+  if(normSearch(s.no).indexOf(q) >= 0) return true;
+  if(String(Number(s.no)) === q) return true;                     // "7" 로 07번 찾기
+  if(normSearch(s.level).indexOf(q) >= 0) return true;
+  if(/^[ㄱ-ㅎ]+$/.test(q) && choseong(name).indexOf(q) >= 0) return true;
+  return false;
+}
+function clearStuSearch(){
+  var input = document.getElementById('stuSearch');
+  if(!input) return;
+  input.value = ''; renderStudents(); input.focus();
+}
+
 function renderStudents(){
   renderRoster();   // 학생 목록이 바뀌는 모든 경로(추가·수정·삭제)가 이 함수를 거친다
   var list=document.getElementById('stuList');
-  document.getElementById('stuCount').textContent=DB.students.length+'명';
-  if(!DB.students.length){list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">등록된 학생이 없습니다.</div>';return;}
+  var input=document.getElementById('stuSearch');
+  var q=normSearch(input ? input.value : '');
+  var clearBtn=document.getElementById('stuSearchClear');
+  if(clearBtn) clearBtn.style.visibility = q ? 'visible' : 'hidden';
+  if(!DB.students.length){
+    document.getElementById('stuCount').textContent='0명';
+    list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">등록된 학생이 없습니다.</div>';return;
+  }
   var sorted=[].concat(DB.students).sort(function(a,b){return a.no.localeCompare(b.no);});
-  list.innerHTML=sorted.map(function(s){
+  var shown=sorted.filter(function(s){ return stuMatches(s, q); });
+  document.getElementById('stuCount').textContent = q ? (shown.length+'명 / 전체 '+DB.students.length+'명') : (DB.students.length+'명');
+  if(!shown.length){
+    list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">\''+escHtml(input.value.trim())+'\' 에 맞는 학생이 없습니다.</div>';return;
+  }
+  list.innerHTML=shown.map(function(s){
     var st = DB.stats[s.id];
     var monthCount = (st && st.monthly[curYM()]) || 0;
     return '<div class="stu-row">'
       +'<div class="stu-badge">'+s.no+'</div>'
-      +'<div class="stu-info"><div class="stu-name">'+s.name+'</div>'
-      +'<div class="stu-meta">'+(s.level?('Lv: '+s.level):'레벨 미지정')+' · 당월 '+monthCount+'일 출석 · 🔥'+liveStreak(s.id)+'일</div></div>'
+      +'<div class="stu-info"><div class="stu-name">'+escHtml(s.name)+'</div>'
+      +'<div class="stu-meta">'+(s.level?('Lv: '+escHtml(s.level)):'레벨 미지정')+' · 당월 '+monthCount+'일 출석 · 🔥'+liveStreak(s.id)+'일</div></div>'
       +'<div class="stu-actions">'
       +'<button class="stu-edit" onclick="openEdit('+s.id+')">✏️</button>'
       +'<button class="stu-del"  onclick="delStu('+s.id+')">✕</button>'
@@ -2243,7 +2279,7 @@ document.addEventListener('DOMContentLoaded', function(){
 // 업데이트 파일(SBCP_Update_*.exe)은 프로그램 파일만 바꾼다.
 // 새 버전으로 처음 열렸을 때 한 번만 알려 주어, 업데이트가 적용됐는지 눈으로 확인할 수 있게 한다.
 var LAST_VERSION_KEY = 'acad-last-version';
-var WHATS_NEW = '프로그램 아이콘이 새 그림으로 바뀌었습니다.';
+var WHATS_NEW = '학생 관리에서 이름·번호·초성으로 학생을 검색할 수 있습니다.';
 
 document.addEventListener('DOMContentLoaded', function(){
   var prev = null;
