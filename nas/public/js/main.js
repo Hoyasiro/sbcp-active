@@ -562,7 +562,34 @@ function openRecordPopup(sid, isNewBest, luckyWin){
   document.getElementById('recordCard').scrollTop = 0;
 
   document.getElementById('recordMov').classList.add('show');
+  startRecordAutoClose(win ? RECORD_AUTO_CLOSE_WIN_SEC : RECORD_AUTO_CLOSE_SEC);
 }
+
+// 기록 팝업은 몇 초 뒤 저절로 닫혀 대기 화면(번호 입력)으로 돌아간다.
+// 남은 시간은 '확인' 버튼에 보여 주고, 학생이 팝업을 누르거나 스크롤하면 처음부터 다시 센다.
+var RECORD_AUTO_CLOSE_SEC = 10;
+var RECORD_AUTO_CLOSE_WIN_SEC = 15;   // 이벤트 당첨 때는 조금 더 길게
+var _recAuto = { t: null, left: 0, sec: 0 };
+function startRecordAutoClose(sec){
+  stopRecordAutoClose();
+  _recAuto.sec = sec; _recAuto.left = sec;
+  paintRecordAutoClose();
+  _recAuto.t = setInterval(function(){
+    _recAuto.left--;
+    if(_recAuto.left <= 0){ closeMov('recordMov'); return; }
+    paintRecordAutoClose();
+  }, 1000);
+}
+function stopRecordAutoClose(){
+  if(_recAuto.t){ clearInterval(_recAuto.t); _recAuto.t = null; }
+  var b = document.getElementById('recordCloseBtn');
+  if(b) b.textContent = '확인 (닫기)';
+}
+function paintRecordAutoClose(){
+  var b = document.getElementById('recordCloseBtn');
+  if(b) b.textContent = '확인 (닫기) · ' + _recAuto.left + '초 뒤 자동으로 닫혀요';
+}
+function bumpRecordAutoClose(){ if(_recAuto.t){ _recAuto.left = _recAuto.sec; paintRecordAutoClose(); } }
 
 // ===== 출결 취소 =====
 function cancelAttend(sid, field){
@@ -760,6 +787,7 @@ function openAdd(){
 }
 function closeMov(id){
   document.getElementById(id).classList.remove('show');
+  if(id === 'recordMov') stopRecordAutoClose();
   // 등원 팝업을 '확인'으로 닫으면 커서가 버튼에 남아 다음 학생의 번호 입력이 무시됐다 → 출결 데스크면 입력칸으로 돌려 둔다
   var home = document.getElementById('screen-home');
   if(home && home.classList.contains('active')) setTimeout(function(){ document.getElementById('numInput').focus(); }, 50);
@@ -2888,3 +2916,15 @@ function saveEventConfig(){
     showToast('✅ 이벤트 설정을 저장했습니다.');
   }).catch(apiFail);
 }
+
+// 기록 팝업을 보고 있는 학생이 누르거나 스크롤하면 자동 닫힘 시간을 다시 센다
+(function(){
+  var card = document.getElementById('recordCard');
+  if(!card) return;
+  ['pointerdown', 'wheel', 'scroll', 'touchstart'].forEach(function(ev){
+    card.addEventListener(ev, function(e){
+      if(e.target && e.target.id === 'recordCloseBtn') return;
+      bumpRecordAutoClose();
+    }, { passive: true });
+  });
+})();
