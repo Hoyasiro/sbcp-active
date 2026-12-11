@@ -1,5 +1,5 @@
-// [v2.0 업데이트] 앱 버전 — 11월 출결 이벤트: CU 2천원권 5명 비공개 추첨, 당첨자 등원 때 공개(2026-11-30 하루)
-var APP_VERSION = 'Acad-atd-03_2.0 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
+// [v2.1 업데이트] 앱 버전 — 새 아이콘(번호 입력 모양), 크롬 바로가기용 고해상도 아이콘
+var APP_VERSION = 'Acad-atd-03_2.1 (Desktop)';   // 저장 키(STORAGE_KEY)는 1.4 그대로 — 기존 데이터 유지
 var STORAGE_KEY = 'acad-atd-03_1.4';
 
 var DEF_SETTINGS = { academyName:'삼성영어 셀레나', phone:'' };
@@ -2243,7 +2243,7 @@ document.addEventListener('DOMContentLoaded', function(){
 // 업데이트 파일(SBCP_Update_*.exe)은 프로그램 파일만 바꾼다.
 // 새 버전으로 처음 열렸을 때 한 번만 알려 주어, 업데이트가 적용됐는지 눈으로 확인할 수 있게 한다.
 var LAST_VERSION_KEY = 'acad-last-version';
-var WHATS_NEW = '11월 30일 하루, CU 2천원권 당첨자 5명이 몰래 뽑혀 있다가 등원할 때 공개됩니다.';
+var WHATS_NEW = '프로그램 아이콘이 새 그림으로 바뀌었습니다.';
 
 document.addEventListener('DOMContentLoaded', function(){
   var prev = null;

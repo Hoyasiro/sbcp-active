@@ -36,16 +36,27 @@ def app_version():
     return m.group(1)
 
 
-def favicon_data_uri():
-    """installer/sbcp.ico 의 32px 그림을 파비콘으로 넣는다 (Pillow가 없으면 생략)."""
+def favicon_links():
+    """installer/sbcp.ico 의 그림을 파비콘으로 넣는다 (Pillow가 없으면 생략).
+
+    크롬 '바로가기 만들기'는 페이지에 들어 있는 가장 큰 아이콘으로 바로가기 그림을 만든다.
+    32px 하나만 넣으면 흐릿하게 확대되므로 256px(바로가기·작업 표시줄용)과 32px(탭용)을 함께 넣는다.
+    """
     try:
         from PIL import Image
     except ImportError:
         return None
-    img = Image.open(os.path.join(ROOT, "installer", "sbcp.ico"))
-    buf = io.BytesIO()
-    img.convert("RGBA").resize((32, 32)).save(buf, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    ico = Image.open(os.path.join(ROOT, "installer", "sbcp.ico"))
+    ico.size = max(ico.info["sizes"])          # .ico 안에서 가장 큰 그림을 고른다
+    big = ico.convert("RGBA")
+    links = []
+    for px in (256, 32):
+        buf = io.BytesIO()
+        big.resize((px, px), Image.LANCZOS).save(buf, format="PNG")
+        uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        links.append(f'<link rel="icon" type="image/png" sizes="{px}x{px}" href="{uri}">')
+    links.append(links[0].replace('rel="icon" type="image/png" sizes="256x256"', 'rel="apple-touch-icon" sizes="256x256"'))
+    return "\n".join(links)
 
 
 def build_app():
@@ -61,9 +72,9 @@ def build_app():
             sys.exit(f"index.html 에서 '{old}' 를 찾지 못했습니다.")
         html = html.replace(old, new)
 
-    icon = favicon_data_uri()
-    if icon:
-        html = html.replace('<link rel="icon" href="data:,">', f'<link rel="icon" href="{icon}">')
+    icons = favicon_links()
+    if icons:
+        html = html.replace('<link rel="icon" href="data:,">', icons)
     return html
 
 

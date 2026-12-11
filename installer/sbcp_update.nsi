@@ -47,6 +47,7 @@ Section
   SetOverwrite on
   File "../build/SBCP.html"
   File "/oname=사용설명서.html" "../build/manual.html"
+  File "sbcp.ico"   ; v2.1~ 새 아이콘. 바로가기가 이 파일을 아이콘으로 쓴다
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
 
   ; 이미 있는 바로가기만 새 방식(브라우저 전체 화면 실행)으로 다시 만든다. 없는 바로가기는 새로 만들지 않는다.
@@ -60,6 +61,7 @@ Section
   ${If} ${FileExists} "$SMPROGRAMS\삼복출프\${APPNAME}.lnk"
     !insertmacro SBCP_Shortcut "$SMPROGRAMS\삼복출프\${APPNAME}.lnk"
   ${EndIf}
+  !insertmacro SBCP_RefreshIcons
 
   MessageBox MB_YESNO|MB_ICONINFORMATION "v${VERSION} 업데이트가 끝났습니다.$\r$\n$\r$\n\
 출결 데이터와 설정은 그대로 유지됩니다.$\r$\n\

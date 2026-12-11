@@ -116,6 +116,11 @@ Section "Windows 시작 시 자동 실행 (전체 화면)" SecStartup
   !insertmacro SBCP_Shortcut "$SMSTARTUP\${APPNAME}.lnk"
 SectionEnd
 
+; 숨은 마지막 단계: 바로가기 아이콘을 바로 새 그림으로 보이게 한다
+Section "-아이콘 새로고침"
+  !insertmacro SBCP_RefreshIcons
+SectionEnd
+
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain}    "출결 프로그램과 사용설명서 (필수)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "바탕화면에 '${APPNAME}' 아이콘을 만듭니다."

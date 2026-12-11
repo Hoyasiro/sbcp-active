@@ -81,3 +81,9 @@ FunctionEnd
     CreateShortcut "${lnk}" "$INSTDIR\SBCP.html" "" "$INSTDIR\sbcp.ico" 0
   ${EndIf}
 !macroend
+
+; Windows는 아이콘 그림을 따로 기억해 두므로(아이콘 캐시), 같은 이름의 sbcp.ico 를 바꿔도
+; 바로가기가 옛 그림으로 남을 수 있다. 탐색기에 "아이콘이 바뀌었다"고 알려 새로 그리게 한다.
+!macro SBCP_RefreshIcons
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'   ; SHCNE_ASSOCCHANGED
+!macroend
