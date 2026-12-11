@@ -1,6 +1,6 @@
 {
-  "name": "삼복출프",
-  "short_name": "삼복출프",
+  "name": "삼성영어 출결 프로그램",
+  "short_name": "삼성영어 출결",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
