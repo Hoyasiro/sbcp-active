@@ -10,3 +10,6 @@ services:
       - TZ=Asia/Seoul
     volumes:
       - ./data:/data
+      # 프로그램 파일은 폴더에서 바로 읽는다 → 업데이트는 파일 덮어쓰기 + 컨테이너 "재시작"만 하면 된다
+      - ./server:/app/server:ro
+      - ./public:/app/public:ro
