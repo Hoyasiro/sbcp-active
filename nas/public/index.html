@@ -176,6 +176,9 @@
           <div style="font-size:16px; font-weight:800; color:var(--navy);">
             등록된 학생 <span style="color:var(--pink); margin-left:4px;" id="stuCount">0명</span>
           </div>
+          <div class="stu-search-wrap">
+            <input type="search" class="stu-search" id="stuSearch" placeholder="🔍 이름·번호·레벨·전화 검색 (초성 ㄱㅁㅅ도 됨)" autocomplete="off" oninput="renderStudents()">
+          </div>
           <button class="add-btn" onclick="openAdd()">+ 학생 추가</button>
         </div>
         <div class="stu-scroll">

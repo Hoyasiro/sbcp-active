@@ -700,9 +700,12 @@ window.addEventListener('resize', function(){ setTimeout(fitRoster, 50); });
 function renderStudents(){
   renderRoster();   // 학생 목록이 바뀌는 모든 경로(추가·수정·삭제)가 이 함수를 거친다
   var list=document.getElementById('stuList');
-  document.getElementById('stuCount').textContent=DB.students.length+'명';
-  if(!DB.students.length){list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">등록된 학생이 없습니다.</div>';return;}
-  var sorted=[].concat(DB.students).sort(function(a,b){return a.no.localeCompare(b.no);});
+  var qEl = document.getElementById('stuSearch');
+  var q = qEl ? qEl.value.trim() : '';
+  if(!DB.students.length){document.getElementById('stuCount').textContent='0명';list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">등록된 학생이 없습니다.</div>';return;}
+  var sorted=[].concat(DB.students).filter(function(s){ return studentMatches(s, q); }).sort(function(a,b){return a.no.localeCompare(b.no);});
+  document.getElementById('stuCount').textContent = q ? (sorted.length+'명 / 전체 '+DB.students.length+'명') : (DB.students.length+'명');
+  if(!sorted.length){list.innerHTML='<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--text2);">"'+escHtml(q)+'"에 맞는 학생이 없습니다.</div>';return;}
   list.innerHTML=sorted.map(function(s){
     var st = DB.stats[s.id];
     var monthCount = (st && st.monthly[curYM()]) || 0;
@@ -716,6 +719,29 @@ function renderStudents(){
       +'<button class="stu-del"  onclick="delStu('+s.id+')">✕</button>'
       +'</div></div>';
   }).join('');
+}
+
+// 학생 검색: 이름·등록번호·레벨·학부모 전화(숫자만, 뒷자리도 됨), 이름 초성(ㄱㅁㅅ)
+var CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+function choOf(str){
+  return String(str||'').split('').map(function(ch){
+    var c = ch.charCodeAt(0) - 0xAC00;
+    return (c >= 0 && c < 11172) ? CHO[Math.floor(c / 588)] : ch;
+  }).join('');
+}
+function studentMatches(s, q){
+  if(!q) return true;
+  var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  var name = String(s.name||'').toLowerCase();
+  var text = [s.no, name, s.level].join(' ').toLowerCase();
+  var cho = choOf(s.name);
+  var phones = String(s.momPhone||'').replace(/\D/g,'') + ' ' + String(s.dadPhone||'').replace(/\D/g,'');
+  return words.every(function(w){
+    if(text.indexOf(w) >= 0) return true;
+    if(/^[ㄱ-ㅎ]+$/.test(w) && cho.indexOf(w) >= 0) return true;
+    var d = w.replace(/\D/g,'');
+    return d.length >= 3 && d === w.replace(/-/g,'') && phones.indexOf(d) >= 0;
+  });
 }
 
 // 학생 목록에 보이는 연락처 요약 (예: 📱 엄마·아빠 / 연락처 없음)

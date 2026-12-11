@@ -138,6 +138,9 @@ body::after { content:''; position:fixed; bottom:-150px; left:-150px; width:450p
 
 /* 학생 목록 */
 .stu-header-actions { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; flex-shrink:0; }
+.stu-search-wrap { flex:1; display:flex; justify-content:flex-end; margin:0 14px; }
+.stu-search { width:100%; max-width:380px; padding:11px 16px; border:1.5px solid var(--border); border-radius:14px; font-size:15px; font-family:'Noto Sans KR',sans-serif; background:var(--white); color:var(--navy); outline:none; }
+.stu-search:focus { border-color:var(--pink); box-shadow:0 0 0 3px rgba(235,49,146,.12); }
 .add-btn { padding:12px 24px; border:none; border-radius:14px; background:linear-gradient(135deg,var(--pink),#c0157a); color:var(--white); font-size:15px; font-weight:700; font-family:'Noto Sans KR',sans-serif; cursor:pointer; box-shadow:0 4px 16px rgba(235,49,146,.3); transition:transform .2s; }
 .add-btn:hover { transform:translateY(-2px); }
 .stu-scroll { flex:1; overflow-y:auto; padding-right:10px; }
@@ -391,6 +394,8 @@ body::after { content:''; position:fixed; bottom:-150px; left:-150px; width:450p
   .stu-grid { grid-template-columns:1fr; }
   .stu-header-actions { flex-direction:column; align-items:stretch; gap:12px; }
   .add-btn { width:100%; }
+  .stu-search-wrap { margin:0; }
+  .stu-search { max-width:none; }
 
   /* ---- 데이터 관리: 2열 → 1열 ---- */
   .data-grid { grid-template-columns:1fr; gap:16px; }
